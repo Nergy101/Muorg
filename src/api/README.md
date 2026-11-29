@@ -1,3 +1,9 @@
+---
+title: Shared API Contract
+description: Generated API client pipeline — OpenAPI spec to TypeScript and Kotlin clients for all three Muorg apps
+tags: [readme, api, openapi, codegen]
+---
+
 # The shared API contract
 
 Three clients talk to one server, and for a long time each of them described that
@@ -52,7 +58,7 @@ built from the handlers themselves.
 ## What lives here
 
 | File | Generated? | What it is |
-|---|---|---|
+| --- | --- | --- |
 | `schema.d.ts` | **yes** | Raw `paths` / `components` from the spec. Don't import directly. |
 | `types.ts` | no | Readable aliases (`CatalogTrack`, `Playlist`, …) over `schema.d.ts`. |
 | `transport.ts` | no | The `openapi-fetch` client: base URL, auth, error unwrapping, `streamUrl`. |
@@ -71,6 +77,7 @@ covered by `scripts/smoke-api.ts`:
 - a non-2xx with an empty body leaves openapi-fetch's `error` unset, so `unwrap`
   tests `response.ok` rather than `error` — otherwise a bad API key reads as an
   empty library;
+
 - `/api/health` answers in plain text, so it needs `parseAs: "text"`.
 
 ## Pagination
@@ -81,6 +88,7 @@ covered by `scripts/smoke-api.ts`:
 - `api.streamTracks()` — an async generator that yields each page as it lands,
   so the UI can render the first 500 tracks immediately. This is what all three
   clients should do.
+
 - `api.fetchAllTracks()` — the whole thing in one array, for callers that
   genuinely cannot render incrementally.
 
@@ -91,10 +99,12 @@ covered by `scripts/smoke-api.ts`:
 3. Give it an explicit `operation_id` if the function name is not unique across
    the whole server — duplicate ids silently collapse two endpoints into one in
    every generated client.
+
 4. Run `./scripts/generate-api-clients.sh`.
 5. Add the named wrapper to `endpoints.ts` (TypeScript). Android picks the new
    method up automatically; add a mapper in `WireMapping.kt` if it returns a
    type the app models itself.
+
 6. Commit the generated files along with the change.
 
 ## Checking it against a live server

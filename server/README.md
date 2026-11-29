@@ -1,3 +1,9 @@
+---
+title: muorg-server
+description: HTTP backend for Muorg — REST API for tracks, playlists, ratings, metadata editing, and Chromecast streaming
+tags: [readme, server, api, docker]
+---
+
 # muorg-server
 
 The HTTP backend for [Muorg](https://github.com/Nergy101/Muorg) — a music library manager. Exposes a REST API for tracks, playlists, ratings, metadata editing, and Chromecast streaming.
@@ -32,6 +38,7 @@ Edit the music volume path in `docker-compose.yml` to point at your music folder
 
 ```yaml
 volumes:
+
   - /your/actual/music/path:/music:ro   # ← change this line
 ```
 
@@ -46,6 +53,7 @@ The API is now available at `http://<your-server-ip>:7700`.
 ### 4. Connect the desktop app
 
 Open Muorg → Settings → Connection → switch to **Online** mode. Enter:
+
 - **Server URL**: `http://<your-server-ip>:7700`
 - **API Key**: the value you set for `api_key`
 
@@ -58,8 +66,10 @@ services:
   muorg-server:
     image: ghcr.io/nergy101/muorg-server:latest
     ports:
+
       - "7700:7700"          # host:container — change left side to use a different host port
     volumes:
+
       - ./muorg-server.toml:/app/muorg-server.toml:ro   # config (read-only)
       - muorg-data:/data                                 # database + backups (persistent)
       - /path/to/your/music:/music:ro                    # your music library (read-only)
@@ -130,7 +140,7 @@ Credentials come from the environment so they stay out of the config file:
 Only three values differ between providers:
 
 | Provider | `endpoint` | `region` | `virtual_hosted_style` |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Hetzner Object Storage | `https://<loc>.your-objectstorage.com` (`loc` = `nbg1`/`fsn1`/`hel1`) | same location code | `true` |
 | Cloudflare R2 | `https://<account-id>.r2.cloudflarestorage.com` | `auto` | `false` |
 | Backblaze B2 | `https://s3.<region>.backblazeb2.com` | e.g. `us-west-004` | `false` |
@@ -142,12 +152,16 @@ Only three values differ between providers:
 - The first scan of a large library (~60 k tracks) takes roughly 20 minutes at
   the default concurrency and runs in the **background** — the API and clients
   are usable while it runs, with the track list filling in as it goes.
+
 - Later scans issue one bucket listing and no per-object reads: only objects
   whose `last_modified` changed are re-read.
+
 - Cover art for cloud tracks is cached on disk (`storage.cover_cache_dir`,
   512 MiB by default) so browsing a library does not hit the bucket per row.
+
 - Editing tags on a cloud track downloads the object, rewrites it and uploads it
   again. It is a user-initiated action, so the extra round trip is deliberate.
+
 - If an upload fails with a payload or checksum error, set
   `unsigned_payload = true` on that remote.
 
@@ -247,12 +261,13 @@ cargo run --release --bin muorg-server -- --config /path/to/muorg-server.toml
 ## API overview
 
 All endpoints (except `/api/health` and `/stream/:id`) require:
+
 ```
 Authorization: Bearer <api_key>
 ```
 
 | Method | Path | Description |
-|--------|------|-------------|
+| -------- | ------ | ------------- |
 | `GET` | `/api/health` | Health check (no auth) |
 | `GET` | `/api/roots` | List indexed root folders |
 | `GET` | `/api/tracks` | All tracks |
@@ -280,6 +295,7 @@ Authorization: Bearer <api_key>
   including the cloud metadata endpoint. Widen the allowlist only to hosts you
   want the server reachable *through*: anything on it can be fetched by anyone
   holding the API key, and the bytes come back to them.
+
 - Stream URLs carry a short-lived token in the path (`/stream/{token}/{id}`),
   so it stays out of reverse-proxy access logs, browser history and `Referer`
   headers. The tokens expire (8 h for playback, 4 h for a cast session) and are

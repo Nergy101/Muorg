@@ -1,5 +1,7 @@
 ---
+title: Server API
 sidebar_position: 3
+description: Audio is streamed via `GET /stream/{token}/{id}`. Clients first request a stream token (`GET /api/tracks/{id}/stream-token`) and use the returned URL — this keeps the actual stream endpoint public while the token gates access.
 ---
 
 # Server API
@@ -22,7 +24,7 @@ Base URL: `http://<host>:<port>` (default port `7700`).
 ## Library & search
 
 | Method | Path | Description |
-|--------|------|-------------|
+| -------- | ------ | ------------- |
 | `GET` | `/api/roots` | List configured library roots / folders |
 | `GET` | `/api/tracks` | List tracks (paged, filterable) |
 | `GET` | `/api/tracks/count` | Total track count |
@@ -35,7 +37,7 @@ Base URL: `http://<host>:<port>` (default port `7700`).
 ## Tracks
 
 | Method | Path | Description |
-|--------|------|-------------|
+| -------- | ------ | ------------- |
 | `GET` | `/api/tracks/{id}/cover` | Album art for a track |
 | `GET` | `/api/tracks/{id}/metadata` | Full metadata |
 | `PATCH` | `/api/tracks/{id}/metadata` | Update metadata |
@@ -55,7 +57,7 @@ Base URL: `http://<host>:<port>` (default port `7700`).
 ## Playlists
 
 | Method | Path | Description |
-|--------|------|-------------|
+| -------- | ------ | ------------- |
 | `GET` | `/api/playlists` | List playlists |
 | `POST` | `/api/playlists` | Create a playlist |
 | `GET` | `/api/playlists/{id}` | Read a playlist |
@@ -79,7 +81,7 @@ Base URL: `http://<host>:<port>` (default port `7700`).
 ## Admin
 
 | Method | Path | Description |
-|--------|------|-------------|
+| -------- | ------ | ------------- |
 | `POST` | `/api/admin/rescan` | Trigger a library rescan |
 | `GET` | `/api/admin/browse` | Browse server-side directories (for "Add folder" pickers); confined to `[library] browse_roots` |
 | `POST` | `/api/admin/remove-folder` | Remove a library folder |
@@ -93,7 +95,7 @@ Base URL: `http://<host>:<port>` (default port `7700`).
 ## Cast
 
 | Method | Path | Description |
-|--------|------|-------------|
+| -------- | ------ | ------------- |
 | `GET` | `/api/cast/devices` | Discovered Chromecast devices |
 | `POST` | `/api/cast/discovery/start` · `/stop` | Start / stop device discovery |
 | `POST` | `/api/cast/play` · `/pause` · `/resume` · `/stop` · `/seek` | Playback control |

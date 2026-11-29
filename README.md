@@ -1,3 +1,9 @@
+---
+title: Muorg
+description: The Music Organizer from Hell — a cross-platform music library organizer with desktop, web, and Android clients
+tags: [readme, overview, music]
+---
+
 <div align="center">
   <img src="web-client/public/favicon.svg" alt="Muorg logo" width="80" />
   <h1>Muorg — The Music Organizer from Hell</h1>
@@ -29,6 +35,7 @@ A music library organizer with a dense, library-style UI — a cross-platform de
 </div>
 
 Muorg works in two modes:
+
 - **Local** — music files live on your own machine; no remote server needed.
 - **Online** — connect to a remote **muorg-server** (e.g. on a NAS) where your music files are stored, and access your full library from any device.
 
@@ -36,14 +43,14 @@ Muorg works in two modes:
 
 ## Table of contents
 
-- [Documentation](#-documentation)
-- [Download & install](#-download--install)
-- [Features](#-features)
-- [Repository layout](#-repository-layout)
-- [Self-hosting with Docker](#-self-hosting-with-docker)
-- [Building from source](#-building-from-source)
-- [Contributing](#-contributing)
-- [License](#-license)
+- [Documentation](#documentation)
+- [Download & install](#download-install)
+- [Features](#features)
+- [Repository layout](#repository-layout)
+- [Self-hosting with Docker](#self-hosting-with-docker)
+- [Building from source](#building-from-source)
+- [Contributing](#contributing)
+- [License](#license)
 
 ---
 
@@ -58,7 +65,7 @@ Full user and developer documentation — quick start, installation, configurati
 Grab the latest build for your platform from the [Releases page](https://github.com/Nergy101/Muorg/releases/latest):
 
 | Platform | File | Release |
-|----------|------|---------|
+| ---------- | ------ | --------- |
 | macOS (Apple Silicon) | `muorg-*-macos.dmg` | newest [`desktop-v*` release](https://github.com/Nergy101/Muorg/releases?q=desktop-v) |
 | Windows | `muorg-*-windows.msi` | newest [`desktop-v*` release](https://github.com/Nergy101/Muorg/releases?q=desktop-v) |
 | Linux (universal) | `muorg-*-linux.AppImage` | newest [`desktop-v*` release](https://github.com/Nergy101/Muorg/releases?q=desktop-v) |
@@ -112,7 +119,7 @@ Muorg/
 ```
 
 | Component | What it does | When you need it |
-|-----------|-------------|-----------------|
+| ----------- | ------------- | ----------------- |
 | `client/` | Cross-platform desktop app (macOS, Windows, Linux) | On your desktop — local library or connected to a server |
 | `web-client/` | Browser UI connecting to muorg-server | When you want web access alongside or instead of the desktop app |
 | `android-client/` | Android app connecting to muorg-server | On a phone or tablet |
@@ -165,8 +172,10 @@ services:
   muorg-server:
     image: ghcr.io/nergy101/muorg-server:latest
     ports:
+
       - "7700:7700"
     volumes:
+
       - ./muorg-server.toml:/app/muorg-server.toml:ro
       - muorg-data:/data
       - /path/to/your/music:/music:ro
@@ -181,6 +190,7 @@ services:
   muorg-web:
     image: ghcr.io/nergy101/muorg-web:latest
     ports:
+
       - "7800:80"
     restart: unless-stopped
     depends_on:
@@ -279,10 +289,12 @@ Full developer documentation lives in [client/README.md](client/README.md) and [
 1. Fork the repo and create a feature branch.
 2. Make your changes inside `client/`, `server/`, or `web-client/` (whichever applies).
 3. Run the pre-merge checks locally:
+
    ```bash
    cd client
    pnpm run check   # TypeScript build + cargo check + clippy
    ```
+
 4. Open a pull request against `main`. The CI pipeline will build all platforms and run linting automatically.
 
 Please open an issue first for anything non-trivial so we can agree on the approach.
@@ -291,4 +303,4 @@ Please open an issue first for anything non-trivial so we can agree on the appro
 
 ## 📄 License
 
-See [LICENSE](LICENSE) for details.
+See [LICENSE](client/LICENSE) for details.

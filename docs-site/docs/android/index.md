@@ -60,6 +60,7 @@ If a server connection fails, check that the server is up (`/api/health`), that 
 - **Player** — artwork, seek bar, shuffle, repeat and queue. Swipe down to close it.
 
 ![Android app player](/img/screenshots/android-player.jpg)
+
 - **Playlists** — create and manage regular playlists. Smart playlists defined on the server are shown and playable, but their rules are edited on [desktop](/docs/desktop/) or in the [web app](/docs/web-client/).
 - **Metadata** — edit a single track's title, artist, album, album artist, genre and year from its actions sheet. The **metadata scan** tool under Settings → Library tools finds tracks that still need tags.
 

@@ -1,3 +1,9 @@
+---
+title: Muorg Desktop Client
+description: Cross-platform desktop app (Tauri 2 + Vue 3 + Rust) for organizing your music library
+tags: [readme, client, desktop, tauri]
+---
+
 # Muorg — The Music Organizer from Hell
 
 <div align="center">
@@ -8,14 +14,13 @@
 
 A cross-platform desktop app that organizes your music library with a dense, library-style UI. Add folders of MP3, FLAC and WAV files, browse and search your catalog, and edit embedded metadata—title, artist, album, year, album art, and more—so your collection stays consistent and findable.
 
-
 **Platforms:** macOS, Windows, Linux
 
 ---
 
 ## Table of contents
 
-- [Features](#features)
+- [Features](#features-v5-redesign)
 - [Tech stack](#tech-stack)
 - [Prerequisites](#prerequisites)
 - [Getting started](#getting-started)
@@ -42,7 +47,7 @@ A cross-platform desktop app that organizes your music library with a dense, lib
 - 📊 **Reports & Statistics** — Missing metadata, duplicates, missing album cover, recently/most played. **Statistics**: top tracks/artists/albums per time range, genre and format distribution, tracks per release year.
 - 🎨 **Theming** — Auto (follow system), Dark, Light, Orkish, and DOOM; accent-color presets or fully dynamic cover-derived accents. **Settings** is organized in collapsible sections: Muorg Info, Appearance (theme, accent, card layout, album art corners), Playback, Library, Export & Rockbox, Smart Transform & Metadata Editing, Offline, Server, Development.
 
-See [plan.md](./plan.md) for the roadmap and priorities.
+See [plan.md](https://github.com/Nergy101/Muorg/blob/main/client/plan.md) for the roadmap and priorities.
 
 ---
 
@@ -168,7 +173,7 @@ workflow**) and enter a version — no tag push needed.
 ### 📊 Pipeline summary
 
 | Trigger | Workflow | Release |
-|---------|----------|---------|
+| --------- | ---------- | --------- |
 | Push tag `desktop-v*` (e.g. `desktop-v5.0.0`) | `release-desktop.yml` | Full release `desktop-v5.0.0` with desktop installers |
 | Manual run of `release-desktop.yml` | `release-desktop.yml` | Full release for the entered version |
 | Push tag `v*` | `release.yml` | Server / web / docs Docker images only |
@@ -214,8 +219,8 @@ pnpm run check:rust     # cargo check + clippy (requires Rust) only
 
 ## 📚 Documentation
 
-- **[plan.md](./plan.md)** — Vision, goals, feature list (P1/P2/P3), UI concept, risks, success criteria.
-- **[agent.md](./agent.md)** — Tech stack, repo layout, conventions, run/build, and guidance for contributors and AI agents.
+- **[plan.md](https://github.com/Nergy101/Muorg/blob/main/client/plan.md)** — Vision, goals, feature list (P1/P2/P3), UI concept, risks, success criteria.
+- **[agent.md](https://github.com/Nergy101/Muorg/blob/main/client/agent.md)** — Tech stack, repo layout, conventions, run/build, and guidance for contributors and AI agents.
 
 ---
 
