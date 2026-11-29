@@ -97,7 +97,9 @@ import { resolvePlaylistIcon } from "@shared/playlistIcons";
 const { mixes, refresh: refreshMixes } = useMixes({
   tracks: () => store.tracks,
   ready: () => !store.loading && !store.loadingMore,
-  count: () => 16, // desktop Home shows all cohorts, not just 8
+  // Exactly 2 full rows at the current column count (clamped to the 16
+  // cohorts in MIX_DEFS inside useMixes; re-rolls when the window resizes).
+  count: () => cols.value * 2,
 });
 
 /** Cover paths of a mix's first tracks (for the hover play accent + detail page). */
