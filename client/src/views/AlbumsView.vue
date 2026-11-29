@@ -27,7 +27,7 @@ const albumMenuItem = computed(() => albums.value.find((a) => a.key === albumMen
 function menuPlayAlbum() {
   const a = albumMenuItem.value;
   if (a) {
-    store.queueTrackIds = [...a.trackIds];
+    store.setQueueFromContext(a.trackIds);
     store.setSelection([a.trackIds[0]]);
     store.setPlayRequestTrackId(a.trackIds[0]);
   }
@@ -41,7 +41,7 @@ function menuShuffleAlbum() {
       const j = Math.floor(Math.random() * (i + 1));
       [ids[i], ids[j]] = [ids[j], ids[i]];
     }
-    store.queueTrackIds = ids;
+    store.setQueueFromContext(ids);
     store.setSelection([ids[0]]);
     store.setPlayRequestTrackId(ids[0]);
   }

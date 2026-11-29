@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onUnmounted, ref } from "vue";
 import { storeToRefs } from "pinia";
 import { useCatalogStore } from "../../stores/catalog";
 import { usePlaylistStore } from "../../stores/playlists";
@@ -7,6 +7,7 @@ import type { CatalogTrack } from "../../types";
 import { useOverlayScrollbars } from "../../composables/useOverlayScrollbars";
 import TrackAlbumArt from "../shared/TrackAlbumArt.vue";
 import StarRating from "../shared/StarRating.vue";
+import TrackContextMenu from "../shared/TrackContextMenu.vue";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import { navigate } from "../../state/navigation";
 import { albumIdentityKey } from "@shared/utils/albumIdentity";
@@ -55,7 +56,6 @@ async function confirmSaveAsPlaylist() {
 }
 
 const contextMenu = ref<{ x: number; y: number; track: CatalogTrack; index: number } | null>(null);
-const contextMenuRef = ref<HTMLElement | null>(null);
 
 const draggedIndex = ref<number | null>(null);
 const dropSlotIndex = ref<number | null>(null);
@@ -120,16 +120,39 @@ function slotStyle(row: { type: string; index: number }): Record<string, string>
   };
 }
 
-/** Rows for the list: slot 0, track 0, slot 1, track 1, ... slot n. */
-type Row = { key: string; type: "slot"; index: number } | { key: string; type: "track"; track: CatalogTrack; index: number };
+/**
+ * Rows for the list: slot 0, track 0, slot 1, track 1, ... slot n — plus the
+ * "Up next" label above track 0, a divider below it, and the "Your queue" /
+ * "System queue" section headers at the split boundary. The queue stays one
+ * flat list; headers/labels/dividers carry no .queue-item class so drop-slot
+ * hit-testing (which iterates .queue-item) is unaffected.
+ */
+type Row =
+  | { key: string; type: "slot"; index: number }
+  | { key: string; type: "track"; track: CatalogTrack; index: number; upNext: boolean }
+  | { key: string; type: "label"; text: string }
+  | { key: string; type: "divider" }
+  | { key: string; type: "header"; text: string; line: boolean };
+const queueSplit = computed(() => store.queueSplitIndex);
 const queueRows = computed(() => {
   const tracks = queueTracks.value;
+  const n = tracks.length;
+  const split = queueSplit.value;
   const rows: Row[] = [];
-  for (let i = 0; i < tracks.length; i++) {
+  if (n > 0) rows.push({ key: "label-upnext", type: "label", text: "Up next" });
+  for (let i = 0; i < n; i++) {
     rows.push({ key: "slot-" + i, type: "slot", index: i });
-    rows.push({ key: "track-" + tracks[i].id, type: "track", track: tracks[i], index: i });
+    rows.push({ key: "track-" + tracks[i].id, type: "track", track: tracks[i], index: i, upNext: i === 0 });
+    if (i === 0 && n > 1) rows.push({ key: "divider-upnext", type: "divider" });
+    if (i === 0 && split > 1) rows.push({ key: "header-your", type: "header", text: "Your queue", line: false });
+    // "System queue" starts right after the last user row below the featured
+    // up-next row (split 0/1 → straight after the up-next divider). The line
+    // is only drawn when it does not double as the up-next divider.
+    if (i === Math.max(split, 1) - 1 && split < n && n > 1) {
+      rows.push({ key: "header-system", type: "header", text: "System queue", line: split > 1 });
+    }
   }
-  rows.push({ key: "slot-" + tracks.length, type: "slot", index: tracks.length });
+  rows.push({ key: "slot-" + n, type: "slot", index: n });
   return rows;
 });
 
@@ -318,46 +341,12 @@ function closeContextMenu() {
   contextMenu.value = null;
 }
 
-function playNow() {
-  const menu = contextMenu.value;
-  if (!menu) return;
-  closeContextMenu();
-  const { track } = menu;
-  store.setSelection([track.id]);
-  store.setCurrentPlaying(track.id);
-  store.setPlayRequestTrackId(track.id);
-}
-
 function removeFromQueue() {
   const menu = contextMenu.value;
   if (!menu) return;
   closeContextMenu();
   store.removeFromQueueAtIndex(menu.index);
 }
-
-watch(contextMenu, (menu) => {
-  if (!menu) return;
-  const onOutside = (e: MouseEvent) => {
-    const target = e.target as Node;
-    if (contextMenuRef.value?.contains(target)) return;
-    closeContextMenu();
-    document.removeEventListener("click", onOutside);
-    document.removeEventListener("keydown", onEscape);
-  };
-  const onEscape = (e: KeyboardEvent) => {
-    if (e.key === "Escape") {
-      closeContextMenu();
-      document.removeEventListener("click", onOutside);
-      document.removeEventListener("keydown", onEscape);
-    }
-  };
-  nextTick(() => {
-    setTimeout(() => {
-      document.addEventListener("click", onOutside);
-      document.addEventListener("keydown", onEscape);
-    }, 0);
-  });
-});
 </script>
 
 <template>
@@ -428,6 +417,15 @@ watch(contextMenu, (menu) => {
             :data-slot-index="row.index"
             :style="slotStyle(row)"
           />
+          <div v-else-if="row.type === 'label'" class="queue-section-label">{{ row.text }}</div>
+          <div v-else-if="row.type === 'divider'" class="queue-divider" />
+          <div
+            v-else-if="row.type === 'header'"
+            class="queue-section-header"
+            :class="{ 'queue-section-header--line': row.line }"
+          >
+            {{ row.text }}
+          </div>
           <!-- Track row: pointer-based drag (no native DnD, so no macOS green plus) -->
           <div
             v-else
@@ -436,6 +434,7 @@ watch(contextMenu, (menu) => {
             :class="[
               { 'queue-item--current': row.track.id === currentPlayingTrackId },
               { 'queue-item--dragging': draggedIndex === row.index },
+              { 'queue-item--upnext': row.upNext },
             ]"
             @contextmenu.prevent="openContextMenu($event, row.track, row.index)"
             @mousedown.prevent="onRowPointerDown($event, row.index)"
@@ -491,32 +490,24 @@ watch(contextMenu, (menu) => {
       </p>
     </div>
   </div>
-  <Teleport to="body">
-    <div
-      v-if="contextMenu"
-      ref="contextMenuRef"
-      class="fixed z-[300] min-w-[140px] glass-strong rounded-2xl py-1 shadow-xl"
-      :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
-      @click.stop
-    >
+  <TrackContextMenu
+    v-if="contextMenu"
+    :x="contextMenu.x"
+    :y="contextMenu.y"
+    :track="contextMenu.track"
+    @close="closeContextMenu"
+  >
+    <template #extra>
       <button
         type="button"
-        class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-on-surface hover:bg-surface-variant hover:text-on-primary"
-        @click="playNow"
-      >
-        <FeatherIcon name="play" class="h-4 w-4 shrink-0 text-on-surface-variant" />
-        Play Now
-      </button>
-      <button
-        type="button"
-        class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-on-surface hover:bg-surface-variant hover:text-on-primary"
+        class="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-error hover:bg-surface-container"
         @click="removeFromQueue"
       >
-        <FeatherIcon name="trash-2" class="h-4 w-4 shrink-0 text-on-surface-variant" />
-        Remove
+        <FeatherIcon name="trash-2" class="h-4 w-4 shrink-0" />
+        Remove from queue
       </button>
-    </div>
-  </Teleport>
+    </template>
+  </TrackContextMenu>
   <!-- Specs popover on the format chip (mirrors the maximized player's) -->
   <Teleport to="body">
     <div
@@ -587,6 +578,40 @@ watch(contextMenu, (menu) => {
   height: 2.25rem;
   border-radius: 6px;
   flex-shrink: 0;
+}
+/* Up next: featured row with a larger cover, set apart by label + divider */
+.queue-item--upnext {
+  min-height: 3.25rem;
+}
+.queue-item--upnext .queue-item__art {
+  width: 3rem;
+  height: 3rem;
+}
+.queue-section-label {
+  padding: 0.375rem 0.5rem 0.125rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgb(120 113 108);
+}
+.queue-section-header {
+  padding: 0.375rem 0.5rem 0.25rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgb(120 113 108);
+}
+.queue-section-header--line {
+  margin-top: 0.25rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid rgb(41 37 36 / 0.7);
+}
+.queue-divider {
+  height: 1px;
+  margin: 0.25rem 0.5rem;
+  background: rgb(41 37 36 / 0.9);
 }
 .queue-item__num {
   width: 1.25rem;

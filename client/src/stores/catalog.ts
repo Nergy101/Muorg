@@ -131,6 +131,29 @@ export const useCatalogStore = defineStore("catalog", {
     hiddenRoots: loadStoredHiddenRoots(),
     queueTrackIds: [] as number[],
     /**
+     * Split between "Your queue" and "System queue": entries [0, split) are
+     * user-added, [split, n) came from a played context (mix/album/playlist/
+     * shuffle-all). The queue stays a single ordered list — the split is just
+     * a boundary index. User additions are inserted at the boundary so they
+     * take precedence over the system queue; dragging across the boundary
+     * moves the entry to the other side (reorderQueue adjusts the split).
+     */
+    queueSplitIndex: 0,
+    /**
+     * Set by clearQueueAndSelection (mode switch): _onFirstTracksPage then
+     * skips seeding the selection with the new catalog's first track, so the
+     * player bar's singleTrack watcher never fires and nothing auto-plays.
+     * Reset after the next load.
+     */
+    skipSelectionSeed: false,
+    /**
+     * True after the first successful catalog load. The first-track selection
+     * seed in _onFirstTracksPage runs only before this — later reloads
+     * (rescan, refresh, mode switch) must not seed, or the player bar's
+     * singleTrack watcher fires and auto-plays the first track.
+     */
+    hasLoadedTracksOnce: false,
+    /**
      * Q23: backing pool for "Shuffle all". Holds the track ids not yet queued;
      * the queue is topped up from here as it drains. Empties once every track
      * has been queued.
@@ -310,6 +333,7 @@ export const useCatalogStore = defineStore("catalog", {
         const idx = this.queueTrackIds.indexOf(id);
         if (idx >= 0) {
           this.queueTrackIds = this.queueTrackIds.filter((_, i) => i !== idx);
+          if (idx < this.queueSplitIndex) this.queueSplitIndex = Math.max(0, this.queueSplitIndex - 1);
         }
         if (changed) this._topUpShuffleAllQueue();
       }
@@ -405,14 +429,23 @@ export const useCatalogStore = defineStore("catalog", {
         for await (const page of api.streamTracks()) {
           this.totalTracks = page.total;
           if (first) {
-            this.tracks = page.tracks;
+            const pageIds = new Set(page.tracks.map((t) => t.id));
+            // Keep the selected tracks that aren't on the first page yet, so
+            // singleTrack doesn't flicker to null mid-reload — the player bar
+            // watcher would stop playback and then auto-replay the track when
+            // its page arrives.
+            const kept = this.tracks.filter(
+              (t) => this.selectedTrackIds.includes(t.id) && !pageIds.has(t.id),
+            );
+            this.tracks = [...page.tracks, ...kept];
             this._onFirstTracksPage();
             // The table is usable from here on; later pages just extend it.
             this.loading = false;
             this.loadingMore = this.tracks.length < page.total;
             first = false;
           } else {
-            this.tracks.push(...page.tracks);
+            const known = new Set(this.tracks.map((t) => t.id));
+            this.tracks.push(...page.tracks.filter((t) => !known.has(t.id)));
           }
         }
         if (first) {
@@ -425,6 +458,7 @@ export const useCatalogStore = defineStore("catalog", {
       } finally {
         this.loading = false;
         this.loadingMore = false;
+        this.skipSelectionSeed = false;
       }
     },
 
@@ -448,10 +482,21 @@ export const useCatalogStore = defineStore("catalog", {
       }
       this.albumCoverCache = next;
       this._prefetchAllCovers();
-      if (this.tracks.length > 0 && this.selectedTrackIds.length === 0) {
+      // Seed the selection with the first track so the player bar has a
+      // current track — but only on the very first load. On any later reload
+      // (rescan, refresh, mode switch) the seed would flip singleTrack and
+      // auto-play the first track out of nowhere.
+      if (
+        this.tracks.length > 0 &&
+        this.selectedTrackIds.length === 0 &&
+        !this.skipSelectionSeed &&
+        !this.hasLoadedTracksOnce
+      ) {
         const first = this.tableOrderedTracks[0];
         if (first) this.selectedTrackIds = [first.id];
       }
+      this.skipSelectionSeed = false;
+      this.hasLoadedTracksOnce = true;
     },
     async addFolder(path: string) {
       this.loading = true;
@@ -757,11 +802,12 @@ export const useCatalogStore = defineStore("catalog", {
         return tAlbum === normAlbum && tArtist === normArtist;
       });
     },
-    restoreSession(queueTrackIds: number[]) {
+    restoreSession(queueTrackIds: number[], queueSplitIndex = 0) {
       const existingIds = new Set(this.tracks.map((t) => t.id));
       const valid = queueTrackIds.filter((id) => existingIds.has(id));
       if (valid.length > 0) {
         this.queueTrackIds = valid;
+        this.queueSplitIndex = Math.max(0, Math.min(queueSplitIndex, valid.length));
       }
     },
     async recordPlay(path: string) {
@@ -855,12 +901,31 @@ export const useCatalogStore = defineStore("catalog", {
     setGroupBy(mode: "none" | "artist" | "album") {
       this.groupBy = mode;
     },
+    /**
+     * Replace the queue with a played context (mix, album, playlist, shuffle
+     * all, …). The whole queue becomes the "System queue" (split = 0).
+     */
+    setQueueFromContext(trackIds: number[]) {
+      this.queueTrackIds = [...trackIds];
+      this.queueSplitIndex = 0;
+    },
+    /**
+     * User "Add to queue": insert at the split boundary (end of "Your queue")
+     * so additions take precedence over the "System queue". With no system
+     * entries (split == length) this is a plain append, as before.
+     */
     addToQueue(trackIds: number[]) {
       if (!trackIds.length) return;
       const existing = new Set(this.queueTrackIds);
       const toAdd = trackIds.filter((id) => !existing.has(id));
       for (const id of toAdd) existing.add(id);
-      this.queueTrackIds = [...this.queueTrackIds, ...toAdd];
+      const at = Math.max(0, Math.min(this.queueSplitIndex, this.queueTrackIds.length));
+      this.queueTrackIds = [
+        ...this.queueTrackIds.slice(0, at),
+        ...toAdd,
+        ...this.queueTrackIds.slice(at),
+      ];
+      this.queueSplitIndex = at + toAdd.length;
     },
     addTracksToQueue(tracks: CatalogTrack[]) {
       this.addToQueue(tracks.map((t) => t.id));
@@ -868,6 +933,7 @@ export const useCatalogStore = defineStore("catalog", {
     removeFromQueueAtIndex(index: number) {
       if (index < 0 || index >= this.queueTrackIds.length) return;
       this.queueTrackIds = this.queueTrackIds.filter((_, i) => i !== index);
+      if (index < this.queueSplitIndex) this.queueSplitIndex = Math.max(0, this.queueSplitIndex - 1);
     },
     reorderQueue(fromIndex: number, toIndex: number) {
       if (fromIndex === toIndex) return;
@@ -877,22 +943,42 @@ export const useCatalogStore = defineStore("catalog", {
       const next = this.queueTrackIds.filter((_, i) => i !== fromIndex);
       next.splice(toIndex, 0, id);
       this.queueTrackIds = next;
+      // toIndex is the insertion slot in the shortened array, i.e. the moved
+      // entry's final index. Compare it against the ORIGINAL split: landing
+      // inside the user region keeps the side, landing past it flips it.
+      const split = this.queueSplitIndex;
+      if (fromIndex < split && toIndex >= split) {
+        this.queueSplitIndex = Math.max(0, split - 1);
+      } else if (fromIndex >= split && toIndex < split) {
+        this.queueSplitIndex = Math.min(next.length, split + 1);
+      }
     },
     clearQueue() {
       this.queueTrackIds = [];
+      this.queueSplitIndex = 0;
       // An explicit clear also ends a running "Shuffle all" so it does not refill.
       this.shuffleAllActive = false;
       this.shuffleAllPoolIds = [];
     },
     /**
-     * Q32: switching local ↔ online — the queue and selection hold track ids
-     * from the other catalog, so both are cleared, along with the play history
-     * and any running "Shuffle all".
+     * Q32: switching local ↔ online — the queue, selection, roots and tracks
+     * all belong to the other catalog, so they are cleared (loadRoots /
+     * loadTracks only replace them on success; without this a failed load
+     * would leave the other mode's folders/tracks showing under the new mode).
      */
     clearQueueAndSelection() {
       this.clearQueue();
       this.clearSelection();
       this.setCurrentPlaying(null);
+      // A pending play request belongs to the old catalog — its id can
+      // collide with a track id in the new one and auto-play on load.
+      this.setPlayRequestTrackId(null);
+      // Don't re-seed the selection from the new catalog's first track.
+      this.skipSelectionSeed = true;
+      this.roots = [];
+      this.tracks = [];
+      this.totalTracks = 0;
+      this.error = null;
       playHistory.value = [];
       playFuture.value = [];
     },
@@ -916,6 +1002,7 @@ export const useCatalogStore = defineStore("catalog", {
       this.shuffleAllActive = true;
       // A new context replaces the queue — queued tracks belonged to the previous context.
       this.queueTrackIds = batch.map((t) => t.id);
+      this.queueSplitIndex = 0;
       const first = batch[0];
       this.setPlayRequestTrackId(first.id);
       this.clearSelection();

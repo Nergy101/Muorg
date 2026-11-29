@@ -33,7 +33,7 @@ async function playlistTrackIds(id: number): Promise<number[]> {
 
 function playIds(ids: number[]) {
   if (!ids.length) return;
-  store.queueTrackIds = [...ids];
+  store.setQueueFromContext(ids);
   store.setSelection([ids[0]]);
   store.setPlayRequestTrackId(ids[0]);
 }

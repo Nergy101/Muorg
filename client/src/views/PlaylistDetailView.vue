@@ -8,6 +8,7 @@ import TrackAlbumArt from "../components/shared/TrackAlbumArt.vue";
 import { usePlaylistStore } from "../stores/playlists";
 import { useCatalogStore } from "../stores/catalog";
 import * as playlistApi from "../api/playlists";
+import TrackContextMenu from "../components/shared/TrackContextMenu.vue";
 import type { CatalogTrack } from "../types";
 
 const props = defineProps<{ id: number }>();
@@ -43,13 +44,13 @@ watch(() => props.id, load);
 function playAll() {
   if (!playlistTracks.value.length) return;
   store.setActivePlaylist(props.id, entries.value, playlist.value?.name);
-  store.queueTrackIds = playlistTracks.value.map((t) => t.id);
+  store.setQueueFromContext(playlistTracks.value.map((t) => t.id));
   store.setSelection([playlistTracks.value[0].id]);
   store.setPlayRequestTrackId(playlistTracks.value[0].id);
 }
 
 function playTrack(track: CatalogTrack) {
-  store.queueTrackIds = playlistTracks.value.map((t) => t.id);
+  store.setQueueFromContext(playlistTracks.value.map((t) => t.id));
   store.setSelection([track.id]);
   store.setPlayRequestTrackId(track.id);
 }
@@ -62,14 +63,6 @@ function openMenu(e: MouseEvent, track: CatalogTrack) {
 }
 function closeMenu() {
   menu.value = null;
-}
-function menuPlay() {
-  if (menu.value) playTrack(menu.value.track);
-  closeMenu();
-}
-function menuAddToQueue() {
-  if (menu.value) store.addToQueue([menu.value.track.id]);
-  closeMenu();
 }
 async function menuRemove() {
   if (!menu.value) return;
@@ -108,6 +101,7 @@ async function menuRemove() {
           ? 'bg-[color-mix(in_srgb,var(--primary)_13%,transparent)]'
           : 'hover:bg-[color-mix(in_srgb,var(--primary)_9%,transparent)]'"
         @click="playTrack(track)"
+        @contextmenu.prevent="openMenu($event, track)"
       >
         <FeatherIcon name="menu" class="h-4 w-4 shrink-0 text-on-surface-variant/60" />
         <TrackAlbumArt :path="track.path" size="small" class="!h-9 !w-9 shrink-0 rounded-md" />
@@ -137,25 +131,19 @@ async function menuRemove() {
       </p>
     </div>
 
-    <!-- Row context menu -->
-    <Teleport to="body">
-      <div
-        v-if="menu"
-        class="fixed z-[300] min-w-[160px] rounded-2xl bg-surface py-1 shadow-xl ring-1 ring-outline/20"
-        :style="{ left: menu.x + 'px', top: menu.y + 'px' }"
-        @click.stop
-      >
-        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-on-surface hover:bg-surface-container" @click="menuPlay">
-          <FeatherIcon name="play" class="h-4 w-4 text-on-surface-variant" /> Play
+    <!-- Row context menu (same menu for right-click and 3-dots) -->
+    <TrackContextMenu
+      v-if="menu"
+      :x="menu.x"
+      :y="menu.y"
+      :track="menu.track"
+      @close="closeMenu"
+    >
+      <template v-if="menu && entries.find((e) => e.trackId === menu!.track.id && e.entryId > 0)" #extra>
+        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-error hover:bg-surface-container" @click="menuRemove">
+          <FeatherIcon name="trash-2" class="h-4 w-4 shrink-0" /> Remove from playlist
         </button>
-        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-on-surface hover:bg-surface-container" @click="menuAddToQueue">
-          <FeatherIcon name="layers" class="h-4 w-4 text-on-surface-variant" /> Add to queue
-        </button>
-        <button v-if="menu && entries.find((e) => e.trackId === menu!.track.id && e.entryId > 0)" type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-error hover:bg-surface-container" @click="menuRemove">
-          <FeatherIcon name="trash-2" class="h-4 w-4" /> Remove from playlist
-        </button>
-      </div>
-      <div v-if="menu" class="fixed inset-0 z-[299]" @click="closeMenu" @contextmenu.prevent="closeMenu" />
-    </Teleport>
+      </template>
+    </TrackContextMenu>
   </div>
 </template>

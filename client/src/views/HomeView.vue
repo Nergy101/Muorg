@@ -131,7 +131,7 @@ function openAlbum(key: string) {
  *  so the first track must be selected for playRequestTrackId to take effect. */
 function playIds(ids: number[]) {
   if (!ids.length) return;
-  store.queueTrackIds = [...ids];
+  store.setQueueFromContext(ids);
   store.setSelection([ids[0]]);
   store.setPlayRequestTrackId(ids[0]);
 }

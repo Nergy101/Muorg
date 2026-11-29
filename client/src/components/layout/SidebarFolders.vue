@@ -219,8 +219,8 @@ async function handleRemoveAll() {
         :key="root"
         class="group/parent flex items-center gap-1 rounded border border-outline bg-surface-container/50 px-2 py-1.5"
       >
-        <span class="min-w-0 flex-1 truncate text-xs text-on-surface">
-          {{ root.split(/[/\\]/).pop() || root }}
+        <span class="min-w-0 flex-1 truncate font-mono text-[11px] text-on-surface" :title="root">
+          {{ root }}
         </span>
         <template v-if="isLocal">
           <span

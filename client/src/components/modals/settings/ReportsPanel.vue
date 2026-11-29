@@ -38,21 +38,6 @@ const missingMetadataFieldOptions: {
               </p>
 
               <div class="settings-section">
-                <label class="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium text-on-surface-variant">
-                  <input
-                    type="checkbox"
-                    :checked="settingsStore.hideReportsSection"
-                    class="rounded border-outline"
-                    @change="(e) => settingsStore.setHideReportsSection((e.target as HTMLInputElement).checked)"
-                  />
-                  Hide reports section in sidebar
-                </label>
-                <p class="mt-0.5 text-xs text-on-surface-variant">
-                  When enabled, the reports block (Missing metadata, Duplicates, Missing album cover) is hidden from the main sidebar layout.
-                </p>
-              </div>
-
-              <div class="settings-section">
                 <p
                   class="mb-1 flex items-center gap-2 text-xs font-semibold text-on-surface-variant"
                 >

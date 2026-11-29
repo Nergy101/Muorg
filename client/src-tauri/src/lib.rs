@@ -41,6 +41,17 @@ pub fn run() {
 
             // Write sidecar config into app data dir on first launch.
             let server_config_path = app_data.join("muorg-server.toml");
+            // In dev the webview is served by Vite (http://localhost:5173), so
+            // its origin must be in the sidecar's CORS allowlist or every API
+            // call — including the startup health poll — is blocked.
+            let cors_origins = if cfg!(debug_assertions) {
+                // Dev webview is served by Vite on :5173 — without this origin
+                // in the allowlist, every API call (incl. the startup health
+                // poll) is CORS-blocked and the app sticks on "Starting…".
+                "[\"http://localhost:5173\", \"http://127.0.0.1:5173\", \"*\"]"
+            } else {
+                "[\"*\"]"
+            };
             if !server_config_path.exists() {
                 let db_str = db_path.to_string_lossy().replace('\\', "/");
                 let backup_str = app_data.join("backups").to_string_lossy().replace('\\', "/");
@@ -48,8 +59,21 @@ pub fn run() {
                     "[server]\nhost = \"127.0.0.1\"\nport = 7700\napi_key = \"dev-key\"\n\n\
                     [library]\ncontent_paths = []\nscan_on_startup = false\n\n\
                     [storage]\ndb_path = \"{db_str}\"\nbackup_dir = \"{backup_str}\"\n\n\
-                    [cors]\nallowed_origins = [\"*\"]\n"
+                    [cors]\nallowed_origins = {cors_origins}\n"
                 ));
+            } else if cfg!(debug_assertions) {
+                // Older templates predate the Vite dev origin — add it to the
+                // app-generated config so `tauri dev` can reach the sidecar.
+                if let Ok(content) = std::fs::read_to_string(&server_config_path) {
+                    if content.contains("allowed_origins = [") && !content.contains("localhost:5173") {
+                        let patched = content.replacen(
+                            "allowed_origins = [",
+                            "allowed_origins = [\"http://localhost:5173\", \"http://127.0.0.1:5173\", ",
+                            1,
+                        );
+                        let _ = std::fs::write(&server_config_path, patched);
+                    }
+                }
             }
 
             // Reuse a sidecar of this version, replace an outdated one left over

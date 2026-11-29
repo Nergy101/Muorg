@@ -5,21 +5,29 @@
  * Switching backend reloads the whole catalog, so every step reports its own
  * failure — a half-applied switch is worse than a refused one.
  */
-import { ref } from "vue";
+import { computed, onMounted, ref } from "vue";
+import { storeToRefs } from "pinia";
 import {
   getBackendMode,
   getOnlineServerUrl, setOnlineServerUrl, getOnlineApiKey, setOnlineApiKey,
 } from "../../../api/client";
+import * as catalogApi from "../../../api/catalog";
 import { useCatalogStore } from "../../../stores/catalog";
 import { usePlaylistStore } from "../../../stores/playlists";
 import { useSettingsStore } from "../../../stores/settings";
 import { useProfilesStore } from "../../../stores/profiles";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
+import { open } from "@tauri-apps/plugin-dialog";
 
 const store = useCatalogStore();
 const playlistStore = usePlaylistStore();
 const settingsStore = useSettingsStore();
 const profilesStore = useProfilesStore();
+const { roots, tracks, loading, loadingMore, totalTracks } = storeToRefs(store);
+/** True while catalog pages are still streaming in (per-folder counts are still climbing). */
+const catalogIncomplete = computed(() => loading.value || loadingMore.value);
+const { backendMode } = storeToRefs(settingsStore);
+const isLocal = computed(() => backendMode.value === "local");
 
 const connMode = ref<"local" | "online">(getBackendMode());
 const connOnlineUrl = ref(getOnlineServerUrl());
@@ -31,10 +39,21 @@ const connError = ref("");
 async function applyAndReload() {
   connStatus.value = "saving";
   connError.value = "";
+  libStats.value = null; // never show the previous source's stats under the new mode
   const previousMode = getBackendMode();
   if (connMode.value === "online") {
-    setOnlineServerUrl(connOnlineUrl.value.trim());
-    setOnlineApiKey(connOnlineApiKey.value.trim());
+    const url = connOnlineUrl.value.trim();
+    const key = connOnlineApiKey.value.trim();
+    // Never switch to Online without a real URL — getServerUrl() would fall
+    // back to the local sidecar and show local folders as "server folders".
+    if (!url || !key) {
+      connStatus.value = "error";
+      connError.value = "Enter the server URL and API key first.";
+      connMode.value = previousMode;
+      return;
+    }
+    setOnlineServerUrl(url);
+    setOnlineApiKey(key);
   }
   settingsStore.setBackendMode(connMode.value);
   // Q32: the queue and selection hold track ids from the other catalog.
@@ -46,6 +65,7 @@ async function applyAndReload() {
   if (store.error) { connStatus.value = "error"; connError.value = store.error; return; }
   await playlistStore.loadPlaylists();
   if (playlistStore.error) { connStatus.value = "error"; connError.value = playlistStore.error; return; }
+  await loadLibStats();
 
   // NER-326: profiles are server-specific. After connecting to a server with
   // more than one profile, ask which one to listen as (remembered per server).
@@ -62,8 +82,12 @@ async function switchMode(mode: "local" | "online") {
   connMode.value = mode;
   connStatus.value = "idle";
   connError.value = "";
-  // Local needs no credentials — apply immediately
-  if (mode === "local") await applyAndReload();
+  // Local needs no credentials — apply immediately. Online applies right away
+  // too when URL + key are already known (stored or just typed); otherwise it
+  // stays pending until "Save & reload" so a half-entered server is never used.
+  if (mode === "local" || (connOnlineUrl.value.trim() && connOnlineApiKey.value.trim())) {
+    await applyAndReload();
+  }
 }
 
 const refreshStatus = ref<"idle" | "loading" | "ok" | "error">("idle");
@@ -86,15 +110,95 @@ async function refreshFromServer() {
   if (store.error) { refreshStatus.value = "error"; refreshError.value = store.error; return; }
   await playlistStore.loadPlaylists();
   if (playlistStore.error) { refreshStatus.value = "error"; refreshError.value = playlistStore.error; return; }
+  await loadLibStats();
   refreshStatus.value = "ok";
 }
+
+// ── Folders list (local: editable; online: read-only, from the server config) ──
+function pathNorm(p: string): string {
+  return p.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
+}
+
+const sortedRoots = computed(() =>
+  [...roots.value].sort((a, b) => {
+    const nameA = a.split(/[/\\]/).pop() || a;
+    const nameB = b.split(/[/\\]/).pop() || b;
+    return nameA.localeCompare(nameB, undefined, { sensitivity: "base" });
+  }),
+);
+
+/** Track count per folder, derived from the loaded catalog (same as the sidebar). */
+const trackCountByRoot = computed(() => {
+  const out: Record<string, number> = {};
+  for (const r of roots.value) out[r] = 0;
+  const normRoots = roots.value.map((r) => pathNorm(r));
+  for (const t of tracks.value) {
+    const tNorm = pathNorm(t.path);
+    for (let i = 0; i < normRoots.length; i++) {
+      if (tNorm === normRoots[i] || tNorm.startsWith(normRoots[i] + "/")) {
+        out[roots.value[i]] += 1;
+        break;
+      }
+    }
+  }
+  return out;
+});
+
+async function handleAddFolder() {
+  const selected = await open({ directory: true, multiple: true });
+  if (!selected) return;
+  const paths = Array.isArray(selected) ? selected : [selected];
+  if (!paths.length) return;
+  try {
+    if (paths.length === 1) await store.addFolder(paths[0]);
+    else await store.addFolders(paths);
+    await playlistStore.loadPlaylists();
+  } catch { /* error shown in store */ }
+}
+
+async function handleRescan(rootPath: string) {
+  try {
+    await store.rescan(rootPath);
+    await playlistStore.loadPlaylists();
+  } catch { /* error shown in store */ }
+}
+
+async function handleRemoveFolder(rootPath: string) {
+  if (!confirm(`Remove "${rootPath.split(/[/\\]/).pop() || rootPath}" from library? Files on disk are not deleted.`)) return;
+  try {
+    await store.removeFolder(rootPath);
+    await playlistStore.loadPlaylists();
+  } catch { /* error shown in store */ }
+}
+
+// ── Library stats ────────────────────────────────────────────────────────────
+const libStats = ref<catalogApi.LibraryStats | null>(null);
+
+async function loadLibStats() {
+  try {
+    libStats.value = await catalogApi.getStats();
+  } catch {
+    libStats.value = null;
+  }
+}
+
+function fmtDuration(secs: number): string {
+  const h = Math.floor(secs / 3600);
+  const m = Math.round((secs % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+onMounted(async () => {
+  await store.loadRoots();
+  await loadLibStats();
+});
 </script>
 
 <template>
           <div class="w-full space-y-4">
             <p class="flex items-center gap-2 text-xs font-semibold text-on-surface-variant">
               <FeatherIcon name="wifi" class="h-3.5 w-3.5 shrink-0 text-on-surface-variant" />
-              Server Connection
+              Connection Type
             </p>
 
             <!-- Local / Online segmented control -->
@@ -152,8 +256,94 @@ async function refreshFromServer() {
                     <FeatherIcon :name="connOnlineApiKeyVisible ? 'eye-off' : 'eye'" class="h-3.5 w-3.5" />
                   </button>
                 </div>
-                <p class="mt-1 text-[11px] text-on-surface-variant">Folders list will be read-only in online mode</p>
+                <p class="mt-1 text-[11px] text-on-surface-variant">Folders are managed on the server and shown read-only below</p>
               </div>
+            </div>
+
+            <!-- Folders: editable in local mode, read-only (server config.toml) online -->
+            <div class="settings-section space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <p class="flex items-center gap-2 text-xs font-semibold text-on-surface-variant">
+                  <FeatherIcon name="folder" class="h-3.5 w-3.5 shrink-0 text-on-surface-variant" />
+                  {{ isLocal ? "Local folders" : "Online folders" }}
+                  <span v-if="roots.length" class="font-normal">({{ roots.length }})</span>
+                </p>
+                <button
+                  v-if="isLocal"
+                  type="button"
+                  class="flex items-center gap-1.5 rounded border border-outline bg-surface-variant px-2 py-1 text-[11px] text-on-surface hover:bg-surface-container"
+                  @click="handleAddFolder"
+                >
+                  <FeatherIcon name="folder-plus" class="h-3.5 w-3.5 text-on-surface-variant" />
+                  Add folder
+                </button>
+              </div>
+              <p v-if="!isLocal" class="text-[11px] text-on-surface-variant leading-relaxed">
+                Read-only in online mode — folders are configured in the server's config.toml.
+              </p>
+              <ul v-if="roots.length" class="space-y-1">
+                <li
+                  v-for="root in sortedRoots"
+                  :key="root"
+                  class="flex items-center gap-1 rounded border border-outline bg-surface-container/50 px-2 py-1.5"
+                >
+                  <span class="min-w-0 flex-1 truncate font-mono text-[11px] text-on-surface" :title="root">
+                    {{ root }}
+                  </span>
+                  <span class="shrink-0 text-[11px] tabular-nums text-on-surface-variant">
+                    <template v-if="catalogIncomplete">{{ (trackCountByRoot[root] ?? 0).toLocaleString() }} / {{ totalTracks.toLocaleString() }}</template>
+                    <template v-else>{{ (trackCountByRoot[root] ?? 0).toLocaleString() }} tracks</template>
+                  </span>
+                  <template v-if="isLocal">
+                    <button
+                      type="button"
+                      class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-on-surface-variant hover:bg-surface-variant hover:text-on-surface"
+                      :class="{ 'opacity-50': store.isRootHidden(root) }"
+                      :aria-label="store.isRootHidden(root) ? 'Show folder in table' : 'Hide folder from table'"
+                      :title="store.isRootHidden(root) ? 'Show in table' : 'Hide from table'"
+                      @click="store.toggleRootVisibility(root)"
+                    >
+                      <FeatherIcon v-if="!store.isRootHidden(root)" name="eye" class="h-3.5 w-3.5" />
+                      <FeatherIcon v-else name="eye-off" class="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-on-surface-variant hover:bg-surface-variant hover:text-on-surface"
+                      aria-label="Rescan folder"
+                      title="Rescan folder"
+                      @click="handleRescan(root)"
+                    >
+                      <FeatherIcon name="refresh-cw" class="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-on-surface-variant hover:bg-red-600 hover:text-white"
+                      aria-label="Remove from library"
+                      title="Remove from library"
+                      @click="handleRemoveFolder(root)"
+                    >
+                      <FeatherIcon name="x" class="h-3.5 w-3.5" />
+                    </button>
+                  </template>
+                </li>
+              </ul>
+              <p v-else class="text-[11px] text-on-surface-variant">
+                {{ isLocal ? "No folders configured yet — add one to build your library." : "No folders loaded from the server." }}
+              </p>
+            </div>
+
+            <!-- Library stats -->
+            <div v-if="libStats" class="settings-section">
+              <p class="mb-1 flex items-center gap-2 text-xs font-semibold text-on-surface-variant">
+                <FeatherIcon name="bar-chart-2" class="h-3.5 w-3.5 shrink-0 text-on-surface-variant" />
+                Library stats
+              </p>
+              <p class="text-[11px] tabular-nums text-on-surface-variant">
+                <span class="font-semibold text-on-surface">{{ libStats.track_count.toLocaleString() }}</span> tracks ·
+                <span class="font-semibold text-on-surface">{{ libStats.artist_count.toLocaleString() }}</span> artists ·
+                <span class="font-semibold text-on-surface">{{ libStats.album_count.toLocaleString() }}</span> albums ·
+                {{ fmtDuration(libStats.total_duration_secs) }}
+              </p>
             </div>
 
             <!-- NER-326: this server has multiple listening profiles — pick one.
@@ -213,8 +403,8 @@ async function refreshFromServer() {
               </span>
             </div>
 
-            <!-- Refresh -->
-            <div class="flex items-center gap-3">
+            <!-- Refresh (online only — local mode rescans folders individually instead) -->
+            <div v-if="connMode === 'online'" class="flex items-center gap-3">
               <button
                 type="button"
                 class="settings-action-btn rounded px-3 py-1.5 text-xs font-medium disabled:opacity-50"

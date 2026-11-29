@@ -61,10 +61,11 @@ function scheduleSessionQueueSave() {
       store.queueTrackIds,
       store.currentPlayingTrackId,
       settingsStore.sessionCurrentPositionSecs,
+      store.queueSplitIndex,
     );
   }, 800);
 }
-watch(() => store.queueTrackIds, scheduleSessionQueueSave, { deep: true });
+watch(() => [store.queueTrackIds, store.queueSplitIndex], scheduleSessionQueueSave, { deep: true });
 
 // The 401 handler (main.ts) and other legacy entry points ask for the settings
 // modal; in the redesigned shell that means navigating to the Settings view.

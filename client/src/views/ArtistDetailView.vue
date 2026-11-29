@@ -9,8 +9,7 @@ import StarRating from "../components/shared/StarRating.vue";
 import TrackAlbumArt from "../components/shared/TrackAlbumArt.vue";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import { navigate } from "../state/navigation";
-import { albumIdentityKey } from "@shared/utils/albumIdentity";
-import { albumArtistOf } from "../composables/useAlbums";
+import TrackContextMenu from "../components/shared/TrackContextMenu.vue";
 
 const props = defineProps<{ artist: string }>();
 
@@ -109,7 +108,7 @@ function closeAlbumMenu() {
 const menuAlbum = computed(() => artistAlbums.value.find((a) => a.key === albumMenu.value?.key) ?? null);
 function playAlbumCard(a: (typeof artistAlbums.value)[number]) {
   if (!a.trackIds.length) return;
-  store.queueTrackIds = [...a.trackIds];
+  store.setQueueFromContext(a.trackIds);
   store.setSelection([a.trackIds[0]]);
   store.setPlayRequestTrackId(a.trackIds[0]);
 }
@@ -120,7 +119,7 @@ function shuffleAlbumCard(a: (typeof artistAlbums.value)[number]) {
     [ids[i], ids[j]] = [ids[j], ids[i]];
   }
   if (!ids.length) return;
-  store.queueTrackIds = ids;
+  store.setQueueFromContext(ids);
   store.setSelection([ids[0]]);
   store.setPlayRequestTrackId(ids[0]);
 }
@@ -138,18 +137,6 @@ function openTrackMenu(e: MouseEvent, track: (typeof artistTracks.value)[number]
 function closeTrackMenu() {
   trackMenu.value = null;
 }
-function trackMenuPlay() {
-  if (trackMenu.value) playTrack(trackMenu.value.track);
-  closeTrackMenu();
-}
-function trackMenuQueue() {
-  if (trackMenu.value) store.addToQueue([trackMenu.value.track.id]);
-  closeTrackMenu();
-}
-function trackMenuAlbum() {
-  if (trackMenu.value) navigate({ name: "album", key: albumIdentityKey(trackMenu.value.track.album, albumArtistOf(trackMenu.value.track)) });
-  closeTrackMenu();
-}
 
 function shufflePlayAll() {
   const ids = artistTracks.value.map((t) => t.id);
@@ -158,13 +145,13 @@ function shufflePlayAll() {
     [ids[i], ids[j]] = [ids[j], ids[i]];
   }
   if (!ids.length) return;
-  store.queueTrackIds = ids;
+  store.setQueueFromContext(ids);
   store.setSelection([ids[0]]);
   store.setPlayRequestTrackId(ids[0]);
 }
 
 function playTrack(track: (typeof artistTracks.value)[number]) {
-  store.queueTrackIds = artistTracks.value.map((t) => t.id);
+  store.setQueueFromContext(artistTracks.value.map((t) => t.id));
   store.setSelection([track.id]);
   store.setPlayRequestTrackId(track.id);
 }
@@ -184,7 +171,10 @@ function fmtDuration(secs: number): string {
           <ArtistMosaic :covers="avatarCovers" :fallback="artist" />
         </div>
         <div class="min-w-0 flex-1">
-          <h1 class="view-title truncate">{{ artist }}</h1>
+          <h1 class="view-title flex items-center gap-2 truncate">
+            <FeatherIcon name="user" class="h-6 w-6 shrink-0 text-on-surface-variant" />
+            <span class="truncate">{{ artist }}</span>
+          </h1>
           <div class="view-subtitle">{{ artistAlbums.length }} albums · {{ artistTracks.length }} tracks</div>
         </div>
         <button type="button" class="btn-primary" :disabled="!artistTracks.length" @click="shufflePlayAll">
@@ -193,7 +183,10 @@ function fmtDuration(secs: number): string {
       </div>
 
       <div class="mb-3 flex items-center gap-2">
-        <h2 class="text-[15px] font-bold text-on-background">Albums</h2>
+        <h2 class="flex items-center gap-2 text-[15px] font-bold text-on-background">
+          <FeatherIcon name="disc" class="h-4 w-4 text-on-surface-variant" />
+          Albums
+        </h2>
         <button
           type="button"
           class="flex items-center gap-1 rounded-full px-2 py-1 text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
@@ -258,7 +251,10 @@ function fmtDuration(secs: number): string {
       </Teleport>
 
       <div class="mb-3 flex items-center gap-2">
-        <h2 class="text-[15px] font-bold text-on-background">Tracks</h2>
+        <h2 class="flex items-center gap-2 text-[15px] font-bold text-on-background">
+          <FeatherIcon name="music" class="h-4 w-4 text-on-surface-variant" />
+          Tracks
+        </h2>
         <button
           type="button"
           class="flex items-center gap-1 rounded-full px-2 py-1 text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
@@ -281,18 +277,22 @@ function fmtDuration(secs: number): string {
             ? 'bg-[color-mix(in_srgb,var(--primary)_13%,transparent)]'
             : 'hover:bg-[color-mix(in_srgb,var(--primary)_9%,transparent)]'"
           @click="playTrack(track)"
+          @contextmenu.prevent="openTrackMenu($event, track)"
         >
+          <FeatherIcon name="menu" class="h-4 w-4 shrink-0 text-on-surface-variant/60" />
           <TrackAlbumArt :path="track.path" size="small" class="!h-9 !w-9 shrink-0 rounded-md" />
-          <span class="min-w-0 flex-[2] truncate text-[13.5px]" :class="store.currentPlayingTrackId === track.id ? 'font-semibold text-on-surface' : 'text-on-surface'">
-            {{ track.title ?? "Unknown Title" }}
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-[13.5px]" :class="store.currentPlayingTrackId === track.id ? 'font-semibold text-on-surface' : 'text-on-surface'">
+              {{ track.title ?? "Unknown Title" }}
+            </span>
+            <span class="block truncate text-xs text-on-surface-variant">
+              {{ track.artist ?? track.album_artist ?? "" }}<template v-if="track.album"> · {{ track.album }}</template>
+            </span>
           </span>
-          <span class="hidden min-w-0 flex-1 truncate text-xs text-on-surface-variant md:block">
-            {{ track.album ?? "" }}
-          </span>
+          <span class="shrink-0 text-[10px] font-bold uppercase tracking-wide text-on-surface-variant">{{ track.format }}</span>
           <span class="shrink-0" @click.stop>
             <StarRating :model-value="track.rating ?? null" @update:model-value="(r) => store.setRating([track.path], r)" />
           </span>
-          <span class="shrink-0 text-[10px] font-bold uppercase tracking-wide text-on-surface-variant">{{ track.format }}</span>
           <span class="shrink-0 text-xs tabular-nums text-on-surface-variant">
             {{ fmtDuration(track.duration_secs ?? 0) }}
           </span>
@@ -308,29 +308,13 @@ function fmtDuration(secs: number): string {
       </div>
     </div>
 
-    <!-- Track row context menu -->
-    <Teleport to="body">
-      <div
-        v-if="trackMenu"
-        class="fixed z-[300] min-w-[170px] rounded-2xl bg-surface py-1 shadow-xl ring-1 ring-outline/20"
-        :style="{ left: trackMenu.x + 'px', top: trackMenu.y + 'px' }"
-        @click.stop
-      >
-        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-on-surface hover:bg-surface-container" @click="trackMenuPlay">
-          <FeatherIcon name="play" class="h-4 w-4 text-on-surface-variant" /> Play
-        </button>
-        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-on-surface hover:bg-surface-container" @click="trackMenuQueue">
-          <FeatherIcon name="layers" class="h-4 w-4 text-on-surface-variant" /> Add to queue
-        </button>
-        <div class="my-1 border-t border-outline" />
-        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-on-surface hover:bg-surface-container" @click="trackMenuAlbum">
-          <FeatherIcon name="disc" class="h-4 w-4 text-on-surface-variant" /> View album
-        </button>
-        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-on-surface hover:bg-surface-container" @click="menuViewArtist(); closeTrackMenu()">
-          <FeatherIcon name="user" class="h-4 w-4 text-on-surface-variant" /> View artist
-        </button>
-      </div>
-      <div v-if="trackMenu" class="fixed inset-0 z-[299]" @click="closeTrackMenu" @contextmenu.prevent="closeTrackMenu" />
-    </Teleport>
+    <!-- Track row context menu (same menu for right-click and 3-dots) -->
+    <TrackContextMenu
+      v-if="trackMenu"
+      :x="trackMenu.x"
+      :y="trackMenu.y"
+      :track="trackMenu.track"
+      @close="closeTrackMenu"
+    />
   </div>
 </template>

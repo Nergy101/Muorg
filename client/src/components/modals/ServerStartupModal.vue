@@ -29,14 +29,19 @@ async function onServerReady() {
   await store.loadTracks();
   await playlistStore.loadPlaylists();
   if (settingsStore.sessionQueueTrackIds.length > 0) {
-    store.restoreSession(settingsStore.sessionQueueTrackIds);
+    store.restoreSession(settingsStore.sessionQueueTrackIds, settingsStore.sessionQueueSplitIndex);
   }
   settingsStore.localServerReady = true;
 }
 
 async function poll() {
   if (await checkHealth()) {
-    await onServerReady();
+    try {
+      await onServerReady();
+    } catch {
+      // A failed load must not wedge the modal on "Starting…" forever.
+      pollTimer = setTimeout(poll, 600);
+    }
   } else {
     pollTimer = setTimeout(poll, 600);
   }

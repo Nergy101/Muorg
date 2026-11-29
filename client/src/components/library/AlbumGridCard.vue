@@ -27,7 +27,7 @@ const cardStyle = computed(() => props.styleOverride ?? settingsStore.cardStyle)
 
 function playAlbum() {
   if (!props.album.trackIds.length) return;
-  store.queueTrackIds = [...props.album.trackIds];
+  store.setQueueFromContext(props.album.trackIds);
   store.setSelection([props.album.trackIds[0]]);
   store.setPlayRequestTrackId(props.album.trackIds[0]);
 }
@@ -39,7 +39,7 @@ function shuffleAlbum() {
     [ids[i], ids[j]] = [ids[j], ids[i]];
   }
   if (!ids.length) return;
-  store.queueTrackIds = ids;
+  store.setQueueFromContext(ids);
   store.setSelection([ids[0]]);
   store.setPlayRequestTrackId(ids[0]);
 }

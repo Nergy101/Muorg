@@ -22,7 +22,7 @@ const navPlaylists = computed(() => {
   const rest = sortedPlaylists.value.filter((p) => p.name !== FAVORITES_PLAYLIST_NAME);
   return [...fav, ...rest];
 });
-const { localServerReady, backendMode } = storeToRefs(settingsStore);
+const { backendMode } = storeToRefs(settingsStore);
 
 const NAV: { id: ViewName; label: string; icon: string }[] = [
   { id: "home", label: "Home", icon: "home" },
@@ -50,7 +50,9 @@ function openPlaylist(id: number) {
   navigate({ name: "playlist", id });
 }
 
-const online = computed(() => backendMode.value !== "local" || localServerReady.value);
+// The footer names the connection mode, never both: local sidecar up does not
+// make the app "online" — localServerReady only means the local server is up.
+const modeLabel = computed(() => (backendMode.value === "local" ? "Local" : "Online"));
 const trackCount = computed(() => totalTracks.value || tracks.value.length);
 
 let loadedOnce = false;
@@ -61,7 +63,7 @@ onMounted(async () => {
     await store.loadTracks();
     await playlistStore.loadPlaylists();
     if (settingsStore.sessionQueueTrackIds.length > 0) {
-      store.restoreSession(settingsStore.sessionQueueTrackIds);
+      store.restoreSession(settingsStore.sessionQueueTrackIds, settingsStore.sessionQueueSplitIndex);
     }
     loadedOnce = true;
   }
@@ -143,7 +145,7 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- Online footer -->
+    <!-- Connection mode footer -->
     <div class="shrink-0 px-5 py-3" :class="{ '!px-0 !flex !justify-center': sidebarCollapsed }">
       <div class="flex items-center gap-2 rounded-full bg-surface-container px-3 py-1.5 w-fit" :class="{ '!px-2': sidebarCollapsed }">
         <span
@@ -151,7 +153,7 @@ onMounted(async () => {
           :style="{ background: 'var(--primary)', boxShadow: '0 0 6px var(--primary)' }"
         />
         <span v-if="!sidebarCollapsed" class="text-xs text-on-surface-variant">
-          {{ online ? "Online" : "Offline" }}, {{ trackCount }} tracks
+          {{ modeLabel }}, {{ trackCount }} tracks
         </span>
       </div>
     </div>

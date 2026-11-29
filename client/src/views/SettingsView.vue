@@ -54,7 +54,7 @@ const SECTIONS = [
   { id: "export", label: "Export & Rockbox", sub: "M3U playlist export and Rockbox-friendly covers", icon: "upload" },
   { id: "smart", label: "Smart Transform & Metadata Editing", sub: "Bulk rename, tag writing and path formats", icon: "edit-2" },
   { id: "offline", label: "Offline", sub: "Downloads and cache", icon: "download" },
-  { id: "server", label: "Server", sub: "Connection, folders, device and library stats", icon: "server" },
+  { id: "server", label: "Connection", sub: "Server, local folders, device and library stats", icon: "server" },
   { id: "profiles", label: "Listening profiles", sub: "Separate play history and stats per profile", icon: "user" },
   { id: "dev", label: "Development", sub: "Links and diagnostics", icon: "wrench" },
 ] as const;

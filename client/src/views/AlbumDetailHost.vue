@@ -8,6 +8,7 @@ import { albumIdentityKey } from "@shared/utils/albumIdentity";
 import { albumArtistOf } from "../composables/useAlbums";
 import { useDominantColor, isColorBland } from "../composables/useDominantColor";
 import { navigate, metadataEditorOpen } from "../state/navigation";
+import TrackContextMenu from "../components/shared/TrackContextMenu.vue";
 
 const props = defineProps<{ albumKey: string }>();
 
@@ -65,7 +66,7 @@ function fmtDuration(secs: number): string {
 
 function playAlbum() {
   if (!albumTracks.value.length) return;
-  store.queueTrackIds = albumTracks.value.map((t) => t.id);
+  store.setQueueFromContext(albumTracks.value.map((t) => t.id));
   store.setSelection([albumTracks.value[0].id]);
   store.setPlayRequestTrackId(albumTracks.value[0].id);
 }
@@ -81,13 +82,13 @@ function shuffleAlbum() {
     [ids[i], ids[j]] = [ids[j], ids[i]];
   }
   if (!ids.length) return;
-  store.queueTrackIds = ids;
+  store.setQueueFromContext(ids);
   store.setSelection([ids[0]]);
   store.setPlayRequestTrackId(ids[0]);
 }
 
 function playTrack(track: (typeof albumTracks.value)[number]) {
-  store.queueTrackIds = albumTracks.value.map((t) => t.id);
+  store.setQueueFromContext(albumTracks.value.map((t) => t.id));
   store.setSelection([track.id]);
   store.setPlayRequestTrackId(track.id);
 }
@@ -100,25 +101,6 @@ function openRowMenu(e: MouseEvent, track: (typeof albumTracks.value)[number]) {
 }
 function closeRowMenu() {
   rowMenu.value = null;
-}
-function rowMenuPlay() {
-  if (rowMenu.value) playTrack(rowMenu.value.track);
-  closeRowMenu();
-}
-function rowMenuQueue() {
-  if (rowMenu.value) store.addToQueue([rowMenu.value.track.id]);
-  closeRowMenu();
-}
-function rowMenuArtist() {
-  if (rowMenu.value) navigate({ name: "artist", key: albumArtistOf(rowMenu.value.track) });
-  closeRowMenu();
-}
-function rowMenuEdit() {
-  if (rowMenu.value) {
-    store.setSelection([rowMenu.value.track.id]);
-    metadataEditorOpen.value = true;
-  }
-  closeRowMenu();
 }
 </script>
 
@@ -234,6 +216,7 @@ function rowMenuEdit() {
               ? 'bg-[color-mix(in_srgb,var(--primary)_13%,transparent)]'
               : 'hover:bg-[color-mix(in_srgb,var(--primary)_9%,transparent)]'"
             @click="playTrack(track)"
+            @contextmenu.prevent="openRowMenu($event, track)"
           >
             <span
               class="w-6 shrink-0 text-right text-xs tabular-nums"
@@ -270,28 +253,13 @@ function rowMenuEdit() {
     <div v-else class="flex h-full items-center justify-center text-sm text-on-surface-variant">
       Album not found.
     </div>
-    <!-- Row context menu -->
-    <Teleport to="body">
-      <div
-        v-if="rowMenu"
-        class="fixed z-[300] min-w-[170px] rounded-2xl bg-surface py-1 shadow-xl ring-1 ring-outline/20"
-        :style="{ left: rowMenu.x + 'px', top: rowMenu.y + 'px' }"
-        @click.stop
-      >
-        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-on-surface hover:bg-surface-container" @click="rowMenuPlay">
-          <FeatherIcon name="play" class="h-4 w-4 text-on-surface-variant" /> Play
-        </button>
-        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-on-surface hover:bg-surface-container" @click="rowMenuQueue">
-          <FeatherIcon name="layers" class="h-4 w-4 text-on-surface-variant" /> Add to queue
-        </button>
-        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-on-surface hover:bg-surface-container" @click="rowMenuArtist">
-          <FeatherIcon name="user" class="h-4 w-4 text-on-surface-variant" /> View artist
-        </button>
-        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-on-surface hover:bg-surface-container" @click="rowMenuEdit">
-          <FeatherIcon name="edit-2" class="h-4 w-4 text-on-surface-variant" /> Edit metadata
-        </button>
-      </div>
-      <div v-if="rowMenu" class="fixed inset-0 z-[299]" @click="closeRowMenu" @contextmenu.prevent="closeRowMenu" />
-    </Teleport>
+    <!-- Row context menu (same menu for right-click and 3-dots) -->
+    <TrackContextMenu
+      v-if="rowMenu"
+      :x="rowMenu.x"
+      :y="rowMenu.y"
+      :track="rowMenu.track"
+      @close="closeRowMenu"
+    />
   </div>
 </template>

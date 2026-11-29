@@ -22,14 +22,14 @@ const coverUrls = computed(() =>
 
 function playAll() {
   if (!mix.value || !mixTracks.value.length) return;
-  store.queueTrackIds = [...mix.value.trackIds];
+  store.setQueueFromContext(mix.value.trackIds);
   store.setSelection([mix.value.trackIds[0]]);
   store.setPlayRequestTrackId(mix.value.trackIds[0]);
 }
 
 function playTrack(track: CatalogTrack) {
   if (!mix.value) return;
-  store.queueTrackIds = [...mix.value.trackIds];
+  store.setQueueFromContext(mix.value.trackIds);
   store.setSelection([track.id]);
   store.setPlayRequestTrackId(track.id);
 }

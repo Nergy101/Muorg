@@ -13,8 +13,6 @@ export type DefaultGroupBy = "none" | "artist" | "album";
 
 export type TableDensity = "comfortable" | "compact" | "spacious";
 
-export type BottomPanelId = "library" | "metadata" | "player" | "queue";
-export type SidebarDefaultTab = "folders" | "reports" | "playlists";
 
 export type ReplayGainMode = "off" | "track" | "album";
 export type LibraryLayoutMode = "table" | "album_grid";
@@ -50,7 +48,6 @@ const ALLOWED_THEMES: ThemeId[] = ["dark", "light", "doom", "orkish", "auto"];
 const ALLOWED_ACCENTS: AccentColor[] = ["dynamic", "green", "blue", "purple", "orange", "red", "teal"];
 const ALLOWED_GROUP_BY: DefaultGroupBy[] = ["none", "artist", "album"];
 const ALLOWED_DENSITY: TableDensity[] = ["comfortable", "compact", "spacious"];
-const ALLOWED_BOTTOM_PANELS: BottomPanelId[] = ["library", "metadata", "player", "queue"];
 const ALLOWED_REPLAYGAIN_MODE: ReplayGainMode[] = ["off", "track", "album"];
 const ALLOWED_LIBRARY_LAYOUT_MODES: LibraryLayoutMode[] = ["table", "album_grid"];
 const ALLOWED_ALBUM_GRID_SORT_BY: AlbumGridSortBy[] = ["album", "artist", "year"];
@@ -164,12 +161,6 @@ function coerceMissingFields(v: unknown): MissingMetadataField[] {
   return v.filter((x): x is MissingMetadataField =>
     typeof x === "string" && ALLOWED_MISSING_FIELDS.includes(x as MissingMetadataField)
   );
-}
-function coerceBottomPanel(v: unknown): BottomPanelId {
-  if (typeof v === "string" && ALLOWED_BOTTOM_PANELS.includes(v as BottomPanelId)) {
-    return v as BottomPanelId;
-  }
-  return "library";
 }
 function coerceSortColumn(v: unknown): SortableColumn | null {
   if (typeof v === "string" && ALLOWED_SORT_COLUMNS.includes(v as SortableColumn)) return v as SortableColumn;
@@ -306,7 +297,6 @@ export const useSettingsStore = defineStore("settings", {
     navWrap: false,
     navFocusFollowsMouse: false,
     volume: 0.25,
-    defaultBottomPanel: "library" as BottomPanelId,
     tableDensity: "comfortable" as TableDensity,
     tableColAlbumArt: true,
     tableColYear: true,
@@ -323,11 +313,6 @@ export const useSettingsStore = defineStore("settings", {
     hideAlbumArtColInAlbumGroups: false,
     hideGroupTrackCount: false,
     hideWikipediaCoverSearch: false,
-    hideReportsSection: false,
-    /** When true, the library sidebar starts collapsed on app launch. */
-    sidebarClosedOnStartup: false,
-    /** Which sidebar tab should be active by default ("Folders" or "Playlists"). */
-    sidebarDefaultTab: "folders" as SidebarDefaultTab,
     pathFormatTemplates: ["<Artist>/<Album>/<TrackNumber> - <TrackTitle>.<Format>"] as string[],
     pathFormatExamplePath: DEFAULT_PATH_FORMAT_EXAMPLE_PATH,
     openSettingsAtTab: null as string | null,
@@ -350,6 +335,8 @@ export const useSettingsStore = defineStore("settings", {
     tableSortDirection: "asc" as "asc" | "desc",
     /** Session persistence: queue track IDs saved on close, restored on startup. */
     sessionQueueTrackIds: [] as number[],
+    /** Session persistence: how many leading queue entries are "Your queue" (rest = "System queue"). */
+    sessionQueueSplitIndex: 0,
     /** Session persistence: currently playing track ID. */
     sessionCurrentTrackId: null as number | null,
     /** Session persistence: playback position in seconds. */
@@ -402,7 +389,6 @@ export const useSettingsStore = defineStore("settings", {
         if ("navWrap" in data) this.navWrap = coerceBool(data.navWrap, false);
         if ("navFocusFollowsMouse" in data) this.navFocusFollowsMouse = coerceBool(data.navFocusFollowsMouse, false);
         if ("volume" in data) this.volume = coerceVolume(data.volume);
-        if ("defaultBottomPanel" in data) this.defaultBottomPanel = coerceBottomPanel(data.defaultBottomPanel);
         if ("tableDensity" in data) this.tableDensity = coerceDensity(data.tableDensity);
         if ("tableColAlbumArt" in data) this.tableColAlbumArt = coerceBool(data.tableColAlbumArt, true);
         if ("tableColYear" in data) this.tableColYear = coerceBool(data.tableColYear, true);
@@ -418,11 +404,6 @@ export const useSettingsStore = defineStore("settings", {
         if ("hideAlbumArtColInAlbumGroups" in data) this.hideAlbumArtColInAlbumGroups = coerceBool(data.hideAlbumArtColInAlbumGroups, false);
         if ("hideGroupTrackCount" in data) this.hideGroupTrackCount = coerceBool(data.hideGroupTrackCount, false);
         if ("hideWikipediaCoverSearch" in data) this.hideWikipediaCoverSearch = coerceBool(data.hideWikipediaCoverSearch, false);
-        if ("hideReportsSection" in data) this.hideReportsSection = coerceBool(data.hideReportsSection, false);
-        if ("sidebarClosedOnStartup" in data) this.sidebarClosedOnStartup = coerceBool(data.sidebarClosedOnStartup, false);
-        if ("sidebarDefaultTab" in data && (data.sidebarDefaultTab === "folders" || data.sidebarDefaultTab === "reports" || data.sidebarDefaultTab === "playlists")) {
-          this.sidebarDefaultTab = data.sidebarDefaultTab;
-        }
         if ("pathFormatTemplates" in data && Array.isArray(data.pathFormatTemplates)) {
           this.pathFormatTemplates = (data.pathFormatTemplates as unknown[]).filter((v): v is string => typeof v === "string");
         } else if ("pathFormatTemplate" in data) {
@@ -438,6 +419,10 @@ export const useSettingsStore = defineStore("settings", {
         if ("tableSortColumn" in data) this.tableSortColumn = coerceSortColumn(data.tableSortColumn);
         if ("tableSortDirection" in data) this.tableSortDirection = coerceSortDirection(data.tableSortDirection);
         if ("sessionQueueTrackIds" in data) this.sessionQueueTrackIds = coerceNumberArray(data.sessionQueueTrackIds);
+        if ("sessionQueueSplitIndex" in data) {
+          const v = data.sessionQueueSplitIndex;
+          this.sessionQueueSplitIndex = typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+        }
         if ("sessionCurrentTrackId" in data) {
           const v = data.sessionCurrentTrackId;
           this.sessionCurrentTrackId = typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -479,7 +464,6 @@ export const useSettingsStore = defineStore("settings", {
           navWrap: this.navWrap,
           navFocusFollowsMouse: this.navFocusFollowsMouse,
           volume: this.volume,
-          defaultBottomPanel: this.defaultBottomPanel,
           tableDensity: this.tableDensity,
           tableColAlbumArt: this.tableColAlbumArt,
           tableColYear: this.tableColYear,
@@ -495,9 +479,6 @@ export const useSettingsStore = defineStore("settings", {
           hideAlbumArtColInAlbumGroups: this.hideAlbumArtColInAlbumGroups,
           hideGroupTrackCount: this.hideGroupTrackCount,
           hideWikipediaCoverSearch: this.hideWikipediaCoverSearch,
-          hideReportsSection: this.hideReportsSection,
-          sidebarClosedOnStartup: this.sidebarClosedOnStartup,
-          sidebarDefaultTab: this.sidebarDefaultTab,
           pathFormatTemplates: this.pathFormatTemplates,
           pathFormatExamplePath: this.pathFormatExamplePath,
           queuePanelWidthFraction: this.queuePanelWidthFraction,
@@ -507,6 +488,7 @@ export const useSettingsStore = defineStore("settings", {
           tableSortColumn: this.tableSortColumn,
           tableSortDirection: this.tableSortDirection,
           sessionQueueTrackIds: this.sessionQueueTrackIds,
+          sessionQueueSplitIndex: this.sessionQueueSplitIndex,
           sessionCurrentTrackId: this.sessionCurrentTrackId,
           sessionCurrentPositionSecs: this.sessionCurrentPositionSecs,
           backupBeforeWrite: this.backupBeforeWrite,
@@ -671,10 +653,6 @@ export const useSettingsStore = defineStore("settings", {
       this.navFocusFollowsMouse = value;
       this.saveToFile();
     },
-    setDefaultBottomPanel(value: BottomPanelId) {
-      this.defaultBottomPanel = value;
-      this.saveToFile();
-    },
     setVolume(value: number) {
       const v = Math.min(1, Math.max(0, value));
       this.volume = v;
@@ -714,18 +692,6 @@ export const useSettingsStore = defineStore("settings", {
         this.tableColWidths[columnId] = clamped;
         if (persist) this.saveToFile();
       }
-    },
-    setHideReportsSection(value: boolean) {
-      this.hideReportsSection = value;
-      this.saveToFile();
-    },
-    setSidebarClosedOnStartup(value: boolean) {
-      this.sidebarClosedOnStartup = value;
-      this.saveToFile();
-    },
-    setSidebarDefaultTab(value: SidebarDefaultTab) {
-      this.sidebarDefaultTab = value;
-      this.saveToFile();
     },
     setMissingMetadataFields(fields: MissingMetadataField[]) {
       this.missingMetadataFields = fields;
@@ -795,8 +761,9 @@ export const useSettingsStore = defineStore("settings", {
       this.tableSortDirection = direction;
       this.saveToFile();
     },
-    setSessionState(queueTrackIds: number[], currentTrackId: number | null, positionSecs: number) {
+    setSessionState(queueTrackIds: number[], currentTrackId: number | null, positionSecs: number, queueSplitIndex = 0) {
       this.sessionQueueTrackIds = queueTrackIds;
+      this.sessionQueueSplitIndex = queueSplitIndex;
       this.sessionCurrentTrackId = currentTrackId;
       this.sessionCurrentPositionSecs = positionSecs;
       this.saveToFile();

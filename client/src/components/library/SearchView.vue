@@ -109,7 +109,7 @@ const recentTracks = computed<CatalogTrack[]>(() => {
     .filter((t): t is CatalogTrack => Boolean(t));
 });
 function playRecent(track: CatalogTrack) {
-  store.queueTrackIds = recentTracks.value.map((t) => t.id);
+  store.setQueueFromContext(recentTracks.value.map((t) => t.id));
   store.setSelection([track.id]);
   store.setPlayRequestTrackId(track.id);
 }
@@ -238,7 +238,7 @@ function fmtDur(secs: number): string {
 
 function playTrackHit(track: CatalogTrack) {
   settings.addSearchResult(track.id);
-  store.queueTrackIds = [track.id];
+  store.setQueueFromContext([track.id]);
   store.setSelection([track.id]);
   store.setPlayRequestTrackId(track.id);
 }
