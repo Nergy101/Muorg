@@ -238,6 +238,7 @@ function onPointerUp() {
 
 function onRowPointerDown(e: MouseEvent, index: number) {
   if (e.button !== 0) return;
+  formatPopover.value = null;
   pointerDownIndex = index;
   pointerDownY = e.clientY;
   hasCrossedThreshold = false;
@@ -265,6 +266,47 @@ function formatDuration(secs: number | null): string {
   const m = Math.floor(secs / 60);
   const s = secs % 60;
   return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+// ── Format chip specs popover (same chip + hover info as the maximized player) ──
+const formatPopover = ref<{
+  track: CatalogTrack;
+  x: number;
+  y: number;
+  below: boolean;
+  bitrateKbps: number | null;
+  sizeBytes: number | null;
+} | null>(null);
+
+async function onFormatHover(e: MouseEvent, track: CatalogTrack) {
+  if (!track.format) return;
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  let sizeBytes: number | null;
+  try {
+    const { stat } = await import("@tauri-apps/plugin-fs");
+    const meta = await stat(track.path);
+    sizeBytes = typeof meta.size === "number" ? meta.size : null;
+  } catch {
+    sizeBytes = null;
+  }
+  const dur = track.duration_secs ?? 0;
+  const bitrateKbps = sizeBytes != null && dur > 0 ? Math.round((sizeBytes * 8) / dur / 1000) : null;
+  // Open below the chip when there isn't room above (top rows of the queue).
+  const below = rect.top < 220;
+  formatPopover.value = {
+    track,
+    x: rect.left + rect.width / 2,
+    y: below ? rect.bottom : rect.top,
+    below,
+    bitrateKbps,
+    sizeBytes,
+  };
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function openContextMenu(e: MouseEvent, track: CatalogTrack, index: number) {
@@ -420,7 +462,14 @@ watch(contextMenu, (menu) => {
               <FeatherIcon name="disc" class="h-3 w-3" />
               <span class="truncate">{{ row.track.album }}</span>
             </button>
-            <span class="shrink-0 text-[10px] font-bold uppercase tracking-wide text-on-surface-variant">{{ row.track.format }}</span>
+            <span
+              class="ml-auto inline-flex shrink-0 items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-on-surface-variant"
+              @mouseenter="onFormatHover($event, row.track)"
+              @mouseleave="formatPopover = null"
+            >
+              <FeatherIcon v-if="row.track.format" name="activity" class="h-3 w-3" />
+              {{ row.track.format ? row.track.format.toUpperCase() : "" }}
+            </span>
             <span class="queue-item__dur">{{ formatDuration(row.track.duration_secs) }}</span>
             <span class="shrink-0" @click.stop @mousedown.stop>
               <StarRating :model-value="row.track.rating ?? null" @update:model-value="(r) => store.setRating([row.track.path], r)" />
@@ -466,6 +515,28 @@ watch(contextMenu, (menu) => {
         <FeatherIcon name="trash-2" class="h-4 w-4 shrink-0 text-on-surface-variant" />
         Remove
       </button>
+    </div>
+  </Teleport>
+  <!-- Specs popover on the format chip (mirrors the maximized player's) -->
+  <Teleport to="body">
+    <div
+      v-if="formatPopover"
+      class="fixed z-[400] w-64 rounded-2xl bg-surface p-3 text-xs text-on-surface shadow-xl ring-1 ring-outline/30"
+      :style="{
+        left: formatPopover.x + 'px',
+        top: formatPopover.y + 'px',
+        transform: formatPopover.below ? 'translate(-50%, 12px)' : 'translate(-50%, -110%)',
+      }"
+    >
+      <div class="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">Track specs</div>
+      <div class="flex flex-col gap-1">
+        <div class="flex justify-between gap-2"><span class="text-on-surface-variant">Format</span><span class="selectable">{{ formatPopover.track.format.toUpperCase() }}</span></div>
+        <div class="flex justify-between gap-2"><span class="text-on-surface-variant">Duration</span><span>{{ formatDuration(formatPopover.track.duration_secs) }}</span></div>
+        <div v-if="formatPopover.bitrateKbps != null" class="flex justify-between gap-2"><span class="text-on-surface-variant">Bitrate</span><span>{{ formatPopover.bitrateKbps }} kbps</span></div>
+        <div v-if="formatPopover.sizeBytes != null" class="flex justify-between gap-2"><span class="text-on-surface-variant">File size</span><span>{{ formatBytes(formatPopover.sizeBytes) }}</span></div>
+        <div class="flex justify-between gap-2"><span class="text-on-surface-variant">Plays</span><span>{{ formatPopover.track.play_count ?? 0 }}</span></div>
+        <div class="selectable mt-1 break-all font-mono text-[10px] text-on-surface-variant">{{ formatPopover.track.path }}</div>
+      </div>
     </div>
   </Teleport>
 </template>
@@ -540,7 +611,6 @@ watch(contextMenu, (menu) => {
   color: rgb(120 113 108);
 }
 .queue-item__dur {
-  margin-left: auto;
   flex-shrink: 0;
   font-size: 0.75rem;
   tabular-nums: tabular-nums;
