@@ -72,16 +72,28 @@ export const usePlaylistStore = defineStore("playlists", {
       }
     },
 
-    /** Q24: load the pin set — from the server in online mode, from device settings in local mode. */
+    /**
+     * Q24: load the pin set per connection type. Online mode's source of truth
+     * is the server (the set is mirrored to the device's "online" bucket so it
+     * is remembered even when the server is unreachable); local mode reads the
+     * device's "local" bucket. The two buckets are never merged.
+     */
     async loadPins() {
       if (isMock()) return;
+      const settings = useSettingsStore();
+      const online = getBackendMode() === "online";
       try {
-        if (getBackendMode() === "online") {
+        if (online) {
           this.pinnedIds = await api.getPlaylistPins();
+          settings.setPinnedPlaylistIds(this.pinnedIds, "online");
         } else {
-          this.pinnedIds = [...useSettingsStore().pinnedPlaylistIds];
+          this.pinnedIds = settings.getPinnedPlaylistIds("local");
         }
       } catch (e) {
+        if (online) {
+          // Server unreachable: fall back to the remembered online pin set.
+          this.pinnedIds = settings.getPinnedPlaylistIds("online");
+        }
         this.error = e instanceof Error ? e.message : String(e);
       }
     },
@@ -100,8 +112,9 @@ export const usePlaylistStore = defineStore("playlists", {
       try {
         if (getBackendMode() === "online") {
           await api.setPlaylistPins(next);
+          useSettingsStore().setPinnedPlaylistIds(next, "online");
         } else {
-          useSettingsStore().setPinnedPlaylistIds(next);
+          useSettingsStore().setPinnedPlaylistIds(next, "local");
         }
       } catch (e) {
         this.pinnedIds = previous;
@@ -125,8 +138,9 @@ export const usePlaylistStore = defineStore("playlists", {
       try {
         if (getBackendMode() === "online") {
           await api.setPlaylistPins(next);
+          useSettingsStore().setPinnedPlaylistIds(next, "online");
         } else {
-          useSettingsStore().setPinnedPlaylistIds(next);
+          useSettingsStore().setPinnedPlaylistIds(next, "local");
         }
       } catch (e) {
         this.pinnedIds = previous;

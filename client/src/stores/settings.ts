@@ -344,8 +344,13 @@ export const useSettingsStore = defineStore("settings", {
     backupBeforeWrite: false,
     /** Q1: the one-time "writing tags changes files on disk" warning has been shown. */
     tagWriteWarned: false,
-    /** Q24: playlist pins stored on this device (used in local mode; online mode uses the server pin set). */
-    pinnedPlaylistIds: [] as number[],
+    /**
+     * Q24: device-side playlist pins, keyed by connection type. The "local"
+     * bucket is the source of truth in local mode; the "online" bucket mirrors
+     * the last server pin set so each connection type's pins are remembered
+     * independently (and the online set survives the server being unreachable).
+     */
+    pinnedPlaylistIdsByType: { local: [] as number[], online: [] as number[] },
     /** Q19: the name this device reports with every play it records. */
     deviceName: defaultDeviceName(),
     replayGainMode: "off" as ReplayGainMode,
@@ -430,7 +435,19 @@ export const useSettingsStore = defineStore("settings", {
         if ("sessionCurrentPositionSecs" in data) this.sessionCurrentPositionSecs = coercePositionSecs(data.sessionCurrentPositionSecs);
         if ("backupBeforeWrite" in data) this.backupBeforeWrite = coerceBool(data.backupBeforeWrite, false);
         if ("tagWriteWarned" in data) this.tagWriteWarned = coerceBool(data.tagWriteWarned, false);
-        if ("pinnedPlaylistIds" in data) this.pinnedPlaylistIds = coerceNumberArray(data.pinnedPlaylistIds);
+        if ("pinnedPlaylistIdsByType" in data) {
+          const v = data.pinnedPlaylistIdsByType;
+          if (v && typeof v === "object" && !Array.isArray(v)) {
+            const rec = v as Record<string, unknown>;
+            this.pinnedPlaylistIdsByType = {
+              local: coerceNumberArray(rec.local),
+              online: coerceNumberArray(rec.online),
+            };
+          }
+        } else if ("pinnedPlaylistIds" in data) {
+          // Legacy flat key: it only ever held the local-mode pin set.
+          this.pinnedPlaylistIdsByType.local = coerceNumberArray(data.pinnedPlaylistIds);
+        }
         if ("deviceName" in data) this.deviceName = coerceString(data.deviceName, "").trim() || defaultDeviceName();
         if ("replayGainMode" in data) this.replayGainMode = coerceReplayGainMode(data.replayGainMode);
         if ("replayGainPreampDb" in data) this.replayGainPreampDb = coercePreampDb(data.replayGainPreampDb);
@@ -493,7 +510,9 @@ export const useSettingsStore = defineStore("settings", {
           sessionCurrentPositionSecs: this.sessionCurrentPositionSecs,
           backupBeforeWrite: this.backupBeforeWrite,
           tagWriteWarned: this.tagWriteWarned,
-          pinnedPlaylistIds: this.pinnedPlaylistIds,
+          pinnedPlaylistIdsByType: this.pinnedPlaylistIdsByType,
+          // Legacy key kept so older app versions still see the local-mode pins.
+          pinnedPlaylistIds: this.pinnedPlaylistIdsByType.local,
           deviceName: this.deviceName,
           replayGainMode: this.replayGainMode,
           replayGainPreampDb: this.replayGainPreampDb,
@@ -776,10 +795,14 @@ export const useSettingsStore = defineStore("settings", {
       this.tagWriteWarned = value;
       this.saveToFile();
     },
-    /** Q24: device-local playlist pins (local mode). */
-    setPinnedPlaylistIds(ids: number[]) {
-      this.pinnedPlaylistIds = [...ids];
+    /** Q24: device-side playlist pins, stored per connection type. */
+    setPinnedPlaylistIds(ids: number[], type: "local" | "online" = "local") {
+      this.pinnedPlaylistIdsByType[type] = [...ids];
       this.saveToFile();
+    },
+    /** Q24: the device-side pin set for a connection type. */
+    getPinnedPlaylistIds(type: "local" | "online" = "local"): number[] {
+      return [...this.pinnedPlaylistIdsByType[type]];
     },
     /** Q19: device name reported with recorded plays; never falls back to empty. */
     setDeviceName(value: string) {

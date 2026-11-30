@@ -93,10 +93,10 @@ describe("playlist pins", () => {
     expect(store.error).toBe("offline");
   });
 
-  it("keeps pins on the device in local mode and never calls the pins API", async () => {
+  it("keeps pins on the device per connection type in local mode and never calls the pins API", async () => {
     getBackendModeMock.mockReturnValue("local");
     const settings = useSettingsStore();
-    settings.pinnedPlaylistIds = [2];
+    settings.pinnedPlaylistIdsByType.local = [2];
 
     const store = usePlaylistStore();
     await store.loadPlaylists();
@@ -107,7 +107,36 @@ describe("playlist pins", () => {
 
     await store.togglePin(1);
     expect(api.setPlaylistPins).not.toHaveBeenCalled();
-    expect(settings.pinnedPlaylistIds).toEqual([2, 1]);
-    expect(store.pinnedIds).toEqual([2, 1]);
+    expect(settings.getPinnedPlaylistIds("local")).toEqual([2, 1]);
+    // The online bucket is untouched by local-mode pins.
+    expect(settings.getPinnedPlaylistIds("online")).toEqual([]);
+  });
+
+  it("mirrors the server pin set into the device's online bucket and never merges the two", async () => {
+    const settings = useSettingsStore();
+    settings.pinnedPlaylistIdsByType.local = [1];
+
+    const store = usePlaylistStore();
+    await store.loadPlaylists(); // online mode; server pins are [3, 1]
+
+    expect(store.pinnedIds).toEqual([3, 1]);
+    expect(settings.getPinnedPlaylistIds("online")).toEqual([3, 1]);
+    expect(settings.getPinnedPlaylistIds("local")).toEqual([1]);
+
+    await store.togglePin(2);
+    expect(api.setPlaylistPins).toHaveBeenLastCalledWith([3, 1, 2]);
+    expect(settings.getPinnedPlaylistIds("online")).toEqual([3, 1, 2]);
+    expect(settings.getPinnedPlaylistIds("local")).toEqual([1]);
+  });
+
+  it("falls back to the remembered online pins when the server cannot be reached", async () => {
+    const settings = useSettingsStore();
+    settings.pinnedPlaylistIdsByType.online = [3];
+    vi.mocked(api.getPlaylistPins).mockRejectedValueOnce(new Error("offline"));
+
+    const store = usePlaylistStore();
+    await store.loadPlaylists();
+
+    expect(store.pinnedIds).toEqual([3]);
   });
 });

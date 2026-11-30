@@ -33,7 +33,7 @@ function viewEquals(a: View, b: View): boolean {
   return a.name === b.name && a.key === b.key && a.id === b.id;
 }
 
-const history = ref<View[]>([{ name: "albums" }]);
+const history = ref<View[]>([{ name: "home" }]);
 const index = ref(0);
 
 export const currentView = computed(() => history.value[index.value]);
