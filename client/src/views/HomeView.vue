@@ -17,6 +17,11 @@ import { reportCount } from "@shared/reports";
 import CardHoverActions from "../components/shared/CardHoverActions.vue";
 import { vMarquee } from "../composables/useMarquee";
 import type { AlbumGridItem } from "../components/library/AlbumGridView.vue";
+import { api } from "../api/client";
+import type { ListeningSummary, TopAlbumStat, TopArtistStat, TopTrackStat } from "@shared/api";
+import type { Playlist } from "../types";
+import { usePlaylistStore } from "../stores/playlists";
+import { albumIdentityKey } from "@shared/utils/albumIdentity";
 
 const store = useCatalogStore();
 const { tracks } = storeToRefs(store);
@@ -183,6 +188,115 @@ function reroll() {
 onMounted(() => {
   if (!recommendedRolled.value) rollRecommended();
 });
+
+// ── Below the shelves: pinned playlists + snapshot cards (fills portrait) ──
+
+const playlistStore = usePlaylistStore();
+const { playlists, pinnedIds } = storeToRefs(playlistStore);
+
+/** Pinned playlists in pin order; the shelf fills exactly 1 row at the current
+ *  column count (width-dependent, re-flows on resize like the other shelves). */
+const pinnedPlaylists = computed(() =>
+  pinnedIds.value
+    .map((id) => playlists.value.find((p) => p.id === id))
+    .filter((p): p is Playlist => p != null),
+);
+const displayedPinned = computed(() => pinnedPlaylists.value.slice(0, cols.value));
+/** The shelf stays visible (with an empty-state hint) once playlists are loaded,
+ *  so the section doesn't pop in only after the first pin. */
+const showPinnedSection = computed(() => pinnedPlaylists.value.length > 0 || playlists.value.length > 0);
+
+onMounted(() => {
+  // The sidebar usually loads these already; this covers Home-first mounts.
+  if (!playlists.value.length && !playlistStore.loading) void playlistStore.loadPlaylists();
+});
+
+function playlistColor(pl: Playlist): string {
+  return resolvePlaylistIcon(pl.icon).color;
+}
+
+function openPlaylist(pl: Playlist) {
+  navigate({ name: "playlist", id: pl.id });
+}
+
+/** Track ids of a playlist — smart playlists resolve through their rules. */
+async function playlistTrackIds(pl: Playlist): Promise<number[]> {
+  if (pl.smart_rules) return playlistStore.getSmartPlaylistTrackIds(pl.id);
+  return playlistStore.getPlaylistTracks(pl.id);
+}
+
+async function playPlaylist(pl: Playlist) {
+  playIds(await playlistTrackIds(pl));
+}
+
+async function shufflePlaylist(pl: Playlist) {
+  shuffleIds(await playlistTrackIds(pl));
+}
+
+// ── Listening snapshot: last 7 days (same endpoints as the Stats page) ──────
+const weekSummary = ref<ListeningSummary | null>(null);
+const weekTopTrack = ref<TopTrackStat | null>(null);
+const weekTopArtist = ref<TopArtistStat | null>(null);
+const weekTopAlbum = ref<TopAlbumStat | null>(null);
+
+onMounted(async () => {
+  try {
+    const [s, t, ar, al] = await Promise.all([
+      api.getListeningSummary(7),
+      api.getTopTracksByTime(1, 7),
+      api.getTopArtistsByTime(1, 7),
+      api.getTopAlbumsByTime(1, 7),
+    ]);
+    weekSummary.value = s;
+    weekTopTrack.value = t[0] ?? null;
+    weekTopArtist.value = ar[0] ?? null;
+    weekTopAlbum.value = al[0] ?? null;
+  } catch {
+    // Server without play history — the card just stays hidden.
+  }
+});
+
+const hasWeekListening = computed(() => (weekSummary.value?.plays ?? 0) > 0);
+
+function fmtDuration(secs: number): string {
+  const h = Math.floor(secs / 3600);
+  const m = Math.round((secs % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+function playWeekTopTrack() {
+  if (weekTopTrack.value) playIds([weekTopTrack.value.track_id]);
+}
+
+function openWeekTopArtist() {
+  if (weekTopArtist.value) navigate({ name: "artist", key: weekTopArtist.value.artist });
+}
+
+function openWeekTopAlbum() {
+  if (weekTopAlbum.value) {
+    navigate({ name: "album", key: albumIdentityKey(weekTopAlbum.value.album, weekTopAlbum.value.album_artist) });
+  }
+}
+
+// ── Library-by-genre mini chart (same grouping as the Stats page) ───────────
+const genreRows = computed(() => {
+  const map = new Map<string, number>();
+  for (const t of tracks.value) {
+    const g = (t.genre ?? "").trim() || "Unknown";
+    map.set(g, (map.get(g) ?? 0) + 1);
+  }
+  return [...map.entries()].map(([genre, count]) => ({ genre, count })).sort((a, b) => b.count - a.count);
+});
+const genreTop = computed(() => genreRows.value.slice(0, 5));
+const genreTotal = computed(() => genreRows.value.reduce((a, r) => a + r.count, 0));
+
+/** Open the Library page with this genre pre-selected in its genre filter.
+ *  The label is the trimmed tag, same value the LibraryControls genre dropdown
+ *  offers, so the dropdown shows it as selected. */
+function openGenre(genre: string) {
+  store.setFilterGenre(genre);
+  navigate({ name: "albums" });
+}
 </script>
 
 <template>
@@ -344,6 +458,155 @@ onMounted(() => {
             </div>
           </template>
         </button>
+      </div>
+    </section>
+
+    <!-- Pinned Playlists -->
+    <section v-if="showPinnedSection" class="mt-6 border-t border-outline/20 pt-5">
+      <div class="mb-3 flex items-center gap-2">
+        <FeatherIcon name="pin" class="h-5 w-5" :style="{ color: 'var(--primary)' }" />
+        <h2 class="text-[15px] font-bold text-on-background">Pinned Playlists</h2>
+        <button
+          type="button"
+          class="ml-auto flex h-7 w-7 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container"
+          title="All playlists"
+          @click="navigate({ name: 'playlists' })"
+        >
+          <FeatherIcon name="chevron-right" class="h-4 w-4" />
+        </button>
+      </div>
+      <p v-if="!displayedPinned.length" class="rounded-2xl bg-surface p-4 text-[13px] text-on-surface-variant">
+        No pinned playlists yet — right-click a playlist in the sidebar and choose “Pin playlist”.
+      </p>
+      <div v-else class="shelf-grid-sm">
+        <button
+          v-for="pl in displayedPinned"
+          :key="pl.id"
+          type="button"
+          class="album-card"
+          @click="openPlaylist(pl)"
+        >
+          <div
+            class="cover-wrap relative mb-2 flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg"
+            :style="{ background: `linear-gradient(135deg, ${playlistColor(pl)}2e, ${playlistColor(pl)}0f)` }"
+          >
+            <span class="pl-icon-glass flex h-14 w-14 items-center justify-center rounded-xl shadow-lg ring-1 ring-white/15">
+              <PlaylistIcon :icon="pl.icon" class="!h-7 !w-7" />
+            </span>
+            <CardHoverActions :accent-color="playlistColor(pl)" @play="playPlaylist(pl)" @shuffle="shufflePlaylist(pl)" />
+          </div>
+          <div class="mt-0.5 h-[18px] text-[13px] font-semibold leading-[18px] text-on-surface">
+            <div v-marquee class="marq h-full">
+              <span class="marq-in">{{ pl.name }}</span>
+            </div>
+          </div>
+          <div class="h-[15px] truncate text-[11.5px] leading-[15px] text-on-surface-variant">
+            {{ pl.track_count }} tracks
+          </div>
+        </button>
+      </div>
+    </section>
+
+    <!-- Snapshot cards: this week's listening + library by genre -->
+    <section v-if="hasWeekListening || genreRows.length" class="mt-6 border-t border-outline/20 pt-5">
+      <div class="grid gap-3" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))">
+        <!-- Listening this week -->
+        <div v-if="hasWeekListening && weekSummary" class="rounded-2xl bg-surface p-4">
+          <div class="mb-2 flex items-center gap-2">
+            <FeatherIcon name="activity" class="h-4 w-4" :style="{ color: 'var(--primary)' }" />
+            <h3 class="text-xs font-bold uppercase tracking-wider text-on-surface-variant">This week</h3>
+            <button
+              type="button"
+              class="ml-auto flex h-6 w-6 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container"
+              title="All stats"
+              @click="navigate({ name: 'stats' })"
+            >
+              <FeatherIcon name="chevron-right" class="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div class="mb-3 flex items-baseline gap-2">
+            <span class="text-2xl font-bold text-on-surface">{{ fmtDuration(weekSummary.listening_secs) }}</span>
+            <span class="text-xs text-on-surface-variant">listened · {{ weekSummary.plays }} plays</span>
+          </div>
+          <div class="flex flex-col">
+            <button
+              v-if="weekTopTrack"
+              type="button"
+              class="flex items-center gap-2 rounded px-1 py-1 text-left hover:bg-surface-variant"
+              title="Play this track"
+              @click="playWeekTopTrack"
+            >
+              <FeatherIcon name="play" class="h-3.5 w-3.5 shrink-0 text-primary" />
+              <span class="min-w-0 flex-1 truncate text-[13px] text-on-surface">
+                {{ weekTopTrack.title }}<template v-if="weekTopTrack.artist"> · {{ weekTopTrack.artist }}</template>
+              </span>
+              <span class="shrink-0 text-[11px] text-on-surface-variant">top track</span>
+            </button>
+            <button
+              v-if="weekTopArtist"
+              type="button"
+              class="flex items-center gap-2 rounded px-1 py-1 text-left hover:bg-surface-variant"
+              title="Open artist"
+              @click="openWeekTopArtist"
+            >
+              <FeatherIcon name="user" class="h-3.5 w-3.5 shrink-0 text-primary" />
+              <span class="min-w-0 flex-1 truncate text-[13px] text-on-surface">{{ weekTopArtist.artist }}</span>
+              <span class="shrink-0 text-[11px] text-on-surface-variant">top artist</span>
+            </button>
+            <button
+              v-if="weekTopAlbum"
+              type="button"
+              class="flex items-center gap-2 rounded px-1 py-1 text-left hover:bg-surface-variant"
+              title="Open album"
+              @click="openWeekTopAlbum"
+            >
+              <FeatherIcon name="disc" class="h-3.5 w-3.5 shrink-0 text-primary" />
+              <span class="min-w-0 flex-1 truncate text-[13px] text-on-surface">
+                {{ weekTopAlbum.album }}<template v-if="weekTopAlbum.album_artist"> · {{ weekTopAlbum.album_artist }}</template>
+              </span>
+              <span class="shrink-0 text-[11px] text-on-surface-variant">top album</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Library by genre -->
+        <div v-if="genreRows.length" class="rounded-2xl bg-surface p-4">
+          <div class="mb-2 flex items-center gap-2">
+            <FeatherIcon name="pie-chart" class="h-4 w-4" :style="{ color: 'var(--primary)' }" />
+            <h3 class="text-xs font-bold uppercase tracking-wider text-on-surface-variant">Library by genre</h3>
+            <button
+              type="button"
+              class="ml-auto flex h-6 w-6 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container"
+              title="All stats"
+              @click="navigate({ name: 'stats' })"
+            >
+              <FeatherIcon name="chevron-right" class="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div class="flex flex-col gap-2">
+            <button
+              v-for="row in genreTop"
+              :key="row.genre"
+              type="button"
+              class="flex w-full items-center gap-3 rounded px-1 py-0.5 text-left hover:bg-surface-variant disabled:cursor-default disabled:hover:bg-transparent"
+              :disabled="row.genre === 'Unknown'"
+              :title="row.genre === 'Unknown' ? 'Tracks without a genre tag' : `Show ${row.genre} in Library`"
+              @click="openGenre(row.genre)"
+            >
+              <span class="w-24 shrink-0 truncate text-xs text-on-surface-variant">{{ row.genre }}</span>
+              <span class="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-surface-variant">
+                <span
+                  class="block h-full rounded-full"
+                  :style="{ width: `${(row.count / (genreTop[0]?.count ?? 1)) * 100}%`, background: 'var(--primary)' }"
+                />
+              </span>
+              <span class="w-8 shrink-0 text-right text-xs tabular-nums text-on-surface-variant">{{ row.count }}</span>
+            </button>
+          </div>
+          <p class="mt-3 text-[11px] text-on-surface-variant">
+            {{ genreTotal }} tracks across {{ genreRows.length }} genres
+          </p>
+        </div>
       </div>
     </section>
   </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { storeToRefs } from "pinia";
 import logoUrl from "../../assets/muorg-logo.svg";
 import { useCatalogStore } from "../../stores/catalog";
@@ -7,8 +7,10 @@ import { usePlaylistStore, FAVORITES_PLAYLIST_NAME } from "../../stores/playlist
 import { useSettingsStore } from "../../stores/settings";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import PlaylistIcon from "@shared/components/PlaylistIcon.vue";
+import PlaylistContextMenu from "../shared/PlaylistContextMenu.vue";
 import VolumeControl from "../playback/VolumeControl.vue";
 import { currentView, navigate, sidebarCollapsed, type ViewName } from "../../state/navigation";
+import type { Playlist } from "../../types";
 
 const store = useCatalogStore();
 const playlistStore = usePlaylistStore();
@@ -16,12 +18,121 @@ const settingsStore = useSettingsStore();
 const { tracks, totalTracks } = storeToRefs(store);
 const { sortedPlaylists } = storeToRefs(playlistStore);
 
-/** Favorites on top, then the pinned/server order. */
-const navPlaylists = computed(() => {
-  const fav = sortedPlaylists.value.filter((p) => p.name === FAVORITES_PLAYLIST_NAME);
-  const rest = sortedPlaylists.value.filter((p) => p.name !== FAVORITES_PLAYLIST_NAME);
-  return [...fav, ...rest];
+/** Pinned section: pin order (top-down). */
+const pinnedNav = computed(() => sortedPlaylists.value.filter((p) => playlistStore.isPinned(p.id)));
+/** Unpinned section: Favorites first, then server order. */
+const unpinnedNav = computed(() => {
+  const rest = sortedPlaylists.value.filter((p) => !playlistStore.isPinned(p.id));
+  const fav = rest.filter((p) => p.name === FAVORITES_PLAYLIST_NAME);
+  const others = rest.filter((p) => p.name !== FAVORITES_PLAYLIST_NAME);
+  return [...fav, ...others];
 });
+
+// ── Drag-reorder within a section (pinned and unpinned sort independently) ──
+type Section = "pinned" | "unpinned";
+const sectionList = (s: Section) => (s === "pinned" ? pinnedNav.value : unpinnedNav.value);
+
+const dragId = ref<number | null>(null);
+const dragSection = ref<Section | null>(null);
+const dropIndex = ref<number | null>(null);
+/** True once the pointer moved past the threshold — drives the drop-slot line. */
+const dragging = ref(false);
+
+/** The two sidebar sections, pinned first. */
+const sections = computed(() => [
+  { key: "pinned" as Section, items: pinnedNav.value },
+  { key: "unpinned" as Section, items: unpinnedNav.value },
+]);
+let dragPointerId = -1;
+let dragStartY = 0;
+let dragArmed = false;
+let didDrag = false;
+/** Set when a drag ends, so the click that follows the pointerup is swallowed. */
+let suppressNextClick = false;
+
+const DRAG_THRESHOLD_PX = 5;
+const listRef = ref<HTMLElement | null>(null);
+
+function onItemPointerDown(e: PointerEvent, section: Section, id: number) {
+  if (e.button !== 0) return;
+  e.preventDefault(); // avoid text selection; click still fires on pointerup
+  dragPointerId = e.pointerId;
+  dragStartY = e.clientY;
+  dragArmed = true;
+  didDrag = false;
+  dragId.value = id;
+  dragSection.value = section;
+  document.addEventListener("pointermove", onDragMove);
+  document.addEventListener("pointerup", onDragEnd, { once: true });
+}
+
+function onDragMove(e: PointerEvent) {
+  if (!dragArmed || e.pointerId !== dragPointerId) return;
+  if (!didDrag) {
+    if (Math.abs(e.clientY - dragStartY) < DRAG_THRESHOLD_PX) return;
+    didDrag = true;
+    dragging.value = true;
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "grabbing";
+  }
+  // Drop slot = index within the dragged section whose items the cursor passed.
+  const section = dragSection.value;
+  if (!section || !listRef.value) return;
+  const items = [...listRef.value.querySelectorAll<HTMLElement>(`.pl-item[data-section="${section}"]`)];
+  let idx = items.length;
+  for (let i = 0; i < items.length; i++) {
+    const rect = items[i].getBoundingClientRect();
+    if (e.clientY < rect.top + rect.height / 2) { idx = i; break; }
+  }
+  dropIndex.value = idx;
+}
+
+function onDragEnd(e: PointerEvent) {
+  if (e.pointerId !== dragPointerId) return;
+  document.removeEventListener("pointermove", onDragMove);
+  if (didDrag && dragSection.value && dragId.value != null && dropIndex.value != null) {
+    applyReorder(dragSection.value, dragId.value, dropIndex.value);
+  }
+  if (didDrag) {
+    suppressNextClick = true;
+    setTimeout(() => { suppressNextClick = false; }, 0);
+  }
+  dragId.value = null;
+  dragSection.value = null;
+  dropIndex.value = null;
+  dragArmed = false;
+  didDrag = false;
+  dragging.value = false;
+  document.body.style.userSelect = "";
+  document.body.style.cursor = "";
+}
+
+/** Move `id` to `index` within its section and persist the new order. */
+function applyReorder(section: Section, id: number, index: number) {
+  const list = [...sectionList(section)];
+  const from = list.findIndex((p) => p.id === id);
+  if (from === -1) return;
+  const [moved] = list.splice(from, 1);
+  const insertAt = Math.min(index > from ? index - 1 : index, list.length);
+  list.splice(Math.max(0, insertAt), 0, moved);
+  if (section === "pinned") {
+    void playlistStore.reorderPins(list.map((p) => p.id));
+  } else {
+    // Server sort_order covers the whole list; pinned keep their pin order on top.
+    const full = [...pinnedNav.value.map((p) => p.id), ...list.map((p) => p.id)];
+    void playlistStore.reorderPlaylists(full);
+  }
+}
+
+function onItemClick(e: MouseEvent, id: number) {
+  if (suppressNextClick) {
+    suppressNextClick = false;
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+  openPlaylist(id);
+}
 const { backendMode } = storeToRefs(settingsStore);
 
 const NAV: { id: ViewName; label: string; icon: string }[] = [
@@ -48,6 +159,12 @@ function go(id: ViewName) {
 
 function openPlaylist(id: number) {
   navigate({ name: "playlist", id });
+}
+
+// ── Right-click context menu on a playlist ──────────────────────────────────
+const plMenu = ref<{ x: number; y: number; pl: Playlist } | null>(null);
+function openPlMenu(e: MouseEvent, pl: Playlist) {
+  plMenu.value = { x: e.clientX, y: e.clientY, pl };
 }
 
 // The footer names the connection mode, never both: local sidecar up does not
@@ -118,20 +235,42 @@ onMounted(async () => {
       <div class="shrink-0 px-5 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
         Playlists
       </div>
-      <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        <button
-          v-for="pl in navPlaylists"
-          :key="pl.id"
-          type="button"
-          class="pl-item"
-          :class="{ active: currentView.name === 'playlist' && currentView.id === pl.id }"
-          @click="openPlaylist(pl.id)"
-        >
-          <span class="pl-icon pl-icon-glass">
-            <PlaylistIcon :icon="pl.icon" />
-          </span>
-          <span class="truncate">{{ pl.name }}</span>
-        </button>
+      <div ref="listRef" class="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        <template v-for="(section, si) in sections" :key="section.key">
+          <template v-if="section.items.length">
+            <!-- Divider where the pinned playlists end -->
+            <div v-if="si > 0 && sections[0].items.length" class="mx-2 my-1.5 border-t border-outline/40" />
+            <template v-for="(pl, i) in section.items" :key="pl.id">
+              <!-- Drop-slot line while dragging inside this section -->
+              <div
+                v-if="dragging && dragSection === section.key && dropIndex === i"
+                class="mx-2 my-0.5 h-0.5 rounded bg-primary"
+              />
+              <button
+                type="button"
+                class="pl-item w-full cursor-grab active:cursor-grabbing"
+                :class="{
+                  active: currentView.name === 'playlist' && currentView.id === pl.id,
+                  'opacity-40': dragging && dragId === pl.id,
+                }"
+                :data-section="section.key"
+                @pointerdown="onItemPointerDown($event, section.key, pl.id)"
+                @click="onItemClick($event, pl.id)"
+                @contextmenu.prevent="openPlMenu($event, pl)"
+              >
+                <span class="pl-icon pl-icon-glass">
+                  <PlaylistIcon :icon="pl.icon" />
+                </span>
+                <span class="truncate">{{ pl.name }}</span>
+              </button>
+            </template>
+            <!-- Drop-slot line at the end of the section -->
+            <div
+              v-if="dragging && dragSection === section.key && dropIndex === section.items.length"
+              class="mx-2 my-0.5 h-0.5 rounded bg-primary"
+            />
+          </template>
+        </template>
       </div>
     </div>
 
@@ -158,4 +297,12 @@ onMounted(async () => {
       </div>
     </div>
   </aside>
+
+  <PlaylistContextMenu
+    v-if="plMenu"
+    :x="plMenu.x"
+    :y="plMenu.y"
+    :playlist="plMenu.pl"
+    @close="plMenu = null"
+  />
 </template>

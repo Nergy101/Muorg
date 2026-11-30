@@ -18,6 +18,12 @@ const _coverQueue: string[] = [];
 let _coverActive = 0;
 const COVER_CONCURRENCY = 8;
 /**
+ * Paths whose cover was requested while the track's catalog page hadn't
+ * streamed in yet (`_trackIdByPath` had no id). A miss must NOT be cached for
+ * these — they're retried by `_retryPendingCovers` as pages arrive.
+ */
+const _coverPending = new Set<string>();
+/**
  * Bumped whenever the cache is cleared. A fetch that started before the bump
  * belongs to the old library — dropping its result stops covers from a previous
  * server reappearing in a freshly cleared cache.
@@ -443,9 +449,11 @@ export const useCatalogStore = defineStore("catalog", {
             this.loading = false;
             this.loadingMore = this.tracks.length < page.total;
             first = false;
+            this._retryPendingCovers();
           } else {
             const known = new Set(this.tracks.map((t) => t.id));
             this.tracks.push(...page.tracks.filter((t) => !known.has(t.id)));
+            this._retryPendingCovers();
           }
         }
         if (first) {
@@ -1115,6 +1123,7 @@ export const useCatalogStore = defineStore("catalog", {
       _coverOrder.clear();
       _coverInFlight.clear();
       _coverQueue.length = 0;
+      _coverPending.clear();
       this.coverCache = {};
       this.albumCoverCache = {};
     },
@@ -1134,7 +1143,13 @@ export const useCatalogStore = defineStore("catalog", {
               cover = null;
             } else {
               const id = this._trackIdByPath(path);
-              cover = id != null ? await api.getCover(id) : null;
+              if (id == null) {
+                // Track not in the loaded pages yet — don't cache a null miss
+                // (that would stick until reload); retry when pages arrive.
+                if (generation === _coverGeneration) _coverPending.add(path);
+                return;
+              }
+              cover = await api.getCover(id);
             }
             if (generation !== _coverGeneration) return;
             this._setCover(path, cover);
@@ -1158,10 +1173,26 @@ export const useCatalogStore = defineStore("catalog", {
     },
     fetchCover(path: string) {
       if (path in this.coverCache) return;
-      if (_coverInFlight.has(path)) return;
+      if (_coverInFlight.has(path) || _coverPending.has(path)) return;
       _coverInFlight.add(path);
       _coverQueue.push(path);
       this._drainCoverQueue();
+    },
+    /**
+     * Re-queue cover fetches that were requested before their track's catalog
+     * page arrived. Called after every streamed page in loadTracks().
+     */
+    _retryPendingCovers() {
+      for (const p of [..._coverPending]) {
+        if (p in this.coverCache) {
+          _coverPending.delete(p);
+          continue;
+        }
+        if (this._trackIdByPath(p) != null) {
+          _coverPending.delete(p);
+          this.fetchCover(p);
+        }
+      }
     },
     boostCoverPriority(path: string) {
       if (path in this.coverCache || !_coverInFlight.has(path)) return;

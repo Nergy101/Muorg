@@ -152,6 +152,25 @@ describe("cover cache", () => {
     expect(store.getCover("no-art")).toBeNull();
   });
 
+  it("does not cache a miss for a track whose catalog page has not streamed in yet", async () => {
+    // FTS search results can name tracks that live on later pages of the
+    // streamed catalog. Fetching their cover before the page arrives must not
+    // stick a null in the cache — otherwise the album shows no art until reload.
+    const store = useCatalogStore();
+    store.tracks = [];
+    store.fetchCover("/music/late-page.mp3");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(api.getCover).not.toHaveBeenCalled();
+    expect("/music/late-page.mp3" in store.coverCache).toBe(false);
+
+    // The page arrives; the pending fetch is retried and the art lands.
+    store.tracks = [{ id: 42, path: "/music/late-page.mp3", album: "A", has_cover: true }] as never;
+    store._retryPendingCovers();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(api.getCover).toHaveBeenCalledWith(42);
+    expect(store.getCover("/music/late-page.mp3")?.base64).toBe("cover-42");
+  });
+
   it("prefetches at most what the cache can hold", () => {
     // Unbounded, this queued a cover for every album in the library. Past the
     // cache's capacity each arrival evicted an earlier one, so the prefetch

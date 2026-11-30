@@ -83,9 +83,21 @@ async function menuRemove() {
       </span>
       <div class="min-w-0 flex-1">
         <h1 class="view-title truncate">{{ playlist.name }}</h1>
-        <div class="view-subtitle">{{ playlistTracks.length }} tracks</div>
+        <!-- entries.length is the playlist's true size; playlistTracks only counts
+             tracks whose catalog page has streamed in, so it can lag mid-load. -->
+        <div class="view-subtitle">{{ entries.length }} tracks</div>
       </div>
-      <button type="button" class="btn-primary" :disabled="!playlistTracks.length" @click="playAll">
+      <button
+        type="button"
+        class="btn-outline flex items-center gap-1.5"
+        :aria-pressed="playlistStore.isPinned(playlist.id)"
+        :title="playlistStore.isPinned(playlist.id) ? 'Unpin — remove from the Home shelf' : 'Pin — show on the Home shelf'"
+        @click="playlistStore.togglePin(playlist.id)"
+      >
+        <FeatherIcon name="paperclip" class="h-4 w-4" :class="playlistStore.isPinned(playlist.id) ? 'text-[#8ab55a]' : ''" />
+        {{ playlistStore.isPinned(playlist.id) ? "Unpin" : "Pin" }}
+      </button>
+      <button type="button" class="btn-primary" :disabled="!entries.length" @click="playAll">
         Play
       </button>
     </div>
@@ -126,7 +138,7 @@ async function menuRemove() {
           <FeatherIcon name="more-horizontal" class="h-4 w-4" />
         </span>
       </button>
-      <p v-if="!playlistTracks.length" class="py-8 text-center text-sm text-on-surface-variant">
+      <p v-if="!entries.length" class="py-8 text-center text-sm text-on-surface-variant">
         This playlist is empty.
       </p>
     </div>

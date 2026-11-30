@@ -109,6 +109,32 @@ export const usePlaylistStore = defineStore("playlists", {
       }
     },
 
+    /**
+     * Q24: persist a new pin order (sidebar drag-reorder of the pinned section).
+     * Applied optimistically; on write failure the pin set is reloaded from the
+     * backend so the UI falls back to server truth.
+     */
+    async reorderPins(ids: number[]) {
+      const next = ids.filter((id) => this.pinnedIds.includes(id));
+      for (const id of this.pinnedIds) {
+        if (!next.includes(id)) next.push(id);
+      }
+      const previous = this.pinnedIds;
+      this.pinnedIds = next;
+      if (isMock()) return;
+      try {
+        if (getBackendMode() === "online") {
+          await api.setPlaylistPins(next);
+        } else {
+          useSettingsStore().setPinnedPlaylistIds(next);
+        }
+      } catch (e) {
+        this.pinnedIds = previous;
+        this.error = e instanceof Error ? e.message : String(e);
+        await this.loadPins();
+      }
+    },
+
     /** Q21: seed the favorite ids from the active backend's Favorites playlist. */
     async hydrateFavorites() {
       if (isMock()) return;

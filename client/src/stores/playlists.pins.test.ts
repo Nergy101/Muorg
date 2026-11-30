@@ -61,6 +61,27 @@ describe("playlist pins", () => {
     expect(store.sortedPlaylists.map((p) => p.id)).toEqual([1, 2, 3]);
   });
 
+  it("reorders pins (sidebar drag) and persists the new pin order", async () => {
+    const store = usePlaylistStore();
+    await store.loadPlaylists();
+
+    await store.reorderPins([1, 3]);
+    expect(store.pinnedIds).toEqual([1, 3]);
+    expect(api.setPlaylistPins).toHaveBeenLastCalledWith([1, 3]);
+    expect(store.sortedPlaylists.map((p) => p.id)).toEqual([1, 3, 2]);
+  });
+
+  it("reorderPins filters unknown ids, keeps still-pinned ids, and reloads on write failure", async () => {
+    const store = usePlaylistStore();
+    await store.loadPlaylists();
+    vi.mocked(api.setPlaylistPins).mockRejectedValueOnce(new Error("offline"));
+
+    await store.reorderPins([1, 99]);
+
+    expect(api.setPlaylistPins).toHaveBeenLastCalledWith([1, 3]);
+    expect(store.pinnedIds).toEqual([3, 1]);
+  });
+
   it("reverts the pin when the server write fails", async () => {
     const store = usePlaylistStore();
     await store.loadPlaylists();

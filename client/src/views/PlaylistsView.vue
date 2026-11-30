@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { storeToRefs } from "pinia";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import PlaylistIcon from "@shared/components/PlaylistIcon.vue";
@@ -8,6 +8,8 @@ import { useCatalogStore } from "../stores/catalog";
 import * as playlistApi from "../api/playlists";
 import { navigate } from "../state/navigation";
 import CardHoverActions from "../components/shared/CardHoverActions.vue";
+import PlaylistContextMenu from "../components/shared/PlaylistContextMenu.vue";
+import type { Playlist } from "../types";
 
 const playlistStore = usePlaylistStore();
 const store = useCatalogStore();
@@ -24,6 +26,12 @@ const playlistsOrdered = computed(() => {
 
 function open(id: number) {
   navigate({ name: "playlist", id });
+}
+
+// ── Right-click context menu on a playlist card ─────────────────────────────
+const plMenu = ref<{ x: number; y: number; pl: Playlist } | null>(null);
+function openPlMenu(e: MouseEvent, pl: Playlist) {
+  plMenu.value = { x: e.clientX, y: e.clientY, pl };
 }
 
 async function playlistTrackIds(id: number): Promise<number[]> {
@@ -66,6 +74,7 @@ async function shufflePlaylist(id: number) {
           type="button"
           class="album-card flex items-center gap-3 !text-left"
           @click="open(pl.id)"
+          @contextmenu.prevent="openPlMenu($event, pl)"
         >
           <span class="pl-icon pl-icon-glass !h-11 !w-11 !rounded-lg">
             <PlaylistIcon :icon="pl.icon" class="!h-5 !w-5" />
@@ -81,5 +90,13 @@ async function shufflePlaylist(id: number) {
         </button>
       </div>
     </div>
+
+    <PlaylistContextMenu
+      v-if="plMenu"
+      :x="plMenu.x"
+      :y="plMenu.y"
+      :playlist="plMenu.pl"
+      @close="plMenu = null"
+    />
   </div>
 </template>
