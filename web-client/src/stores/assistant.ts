@@ -4,8 +4,8 @@ import type { CatalogTrack } from "../types";
 import { useSettingsStore } from "./settings";
 import { useLibraryStore } from "./library";
 import { usePlayerStore } from "./player";
-import { completeWithNeedle, onEngineStatus, type ChatMessage, type EngineStatus } from "../assistant/engine";
-import { ASSISTANT_TOOLS, SYSTEM_PROMPT, resolveToolCall } from "../assistant/tools";
+import { completeWithNeedle, onEngineStatus, type ChatMessage, type EngineStatus } from "@shared/assistant/engine";
+import { ASSISTANT_TOOLS, SYSTEM_PROMPT, resolveToolCall } from "@shared/assistant/tools";
 
 export interface AssistantMessage {
   role: "user" | "assistant";

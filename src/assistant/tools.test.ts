@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CatalogTrack } from "../types";
+import type { CatalogTrack } from "../api";
 import { CONFIDENCE_THRESHOLD, matchAlbums, matchTracks, resolveToolCall } from "./tools";
 
 function track(p: Partial<CatalogTrack> & { id: number }): CatalogTrack {

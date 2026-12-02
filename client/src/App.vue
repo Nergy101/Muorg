@@ -6,6 +6,7 @@ import PlayerBar from "./components/playback/PlayerBar.vue";
 import PlayScreenPlayBar from "./components/playback/PlayScreenPlayBar.vue";
 import ServerStartupModal from "./components/modals/ServerStartupModal.vue";
 import Toast from "./components/shared/Toast.vue";
+import AssistantOverlay from "./components/AssistantOverlay.vue";
 import MetadataEditor from "./components/metadata/MetadataEditor.vue";
 import HomeView from "./views/HomeView.vue";
 import AlbumsView from "./views/AlbumsView.vue";
@@ -401,4 +402,5 @@ onUnmounted(() => {
   </div>
   <ServerStartupModal />
   <Toast />
+  <AssistantOverlay />
 </template>

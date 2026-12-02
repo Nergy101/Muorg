@@ -92,8 +92,9 @@ import { useRoute, useRouter } from "vue-router";
 import MageIcon from "./MageIcon.vue";
 import { useLibraryStore } from "../stores/library";
 import { useSettingsStore } from "../stores/settings";
-import { useDictation } from "../composables/useDictation";
+import { useDictation } from "@shared/composables/useDictation";
 import { useAssistantStore } from "../stores/assistant";
+import { showToast, showWarning } from "../composables/useToast";
 
 const assistant = useAssistantStore();
 
@@ -117,10 +118,13 @@ const inputPaddingClass = computed(() => {
 });
 
 /** Dictation appends the transcript to the search query. */
-const dictation = useDictation((text) => {
-  query.value = query.value ? `${query.value} ${text}` : text;
-  commitSearch(query.value);
-});
+const dictation = useDictation(
+  (text) => {
+    query.value = query.value ? `${query.value} ${text}` : text;
+    commitSearch(query.value);
+  },
+  { toast: showToast, warn: showWarning },
+);
 
 /** True when the bar sits at the top of the library view (desktop) rather than
  *  in the floating bottom bar (mobile): flips the divider to the bottom edge. */

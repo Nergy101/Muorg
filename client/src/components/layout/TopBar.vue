@@ -6,12 +6,29 @@ import { useCatalogStore } from "../../stores/catalog";
 import { useSettingsStore } from "../../stores/settings";
 import { back, forward, canBack, canForward, navigate, currentView, type ViewName } from "../../state/navigation";
 import { modKeyCombo } from "../../utils/platform";
+import { useDictation } from "@shared/composables/useDictation";
+import { useAssistantStore } from "../../stores/assistant";
+import { showToast } from "../../state/toast";
 import ProfileBadge from "./ProfileBadge.vue";
 
 const store = useCatalogStore();
 const settings = useSettingsStore();
+const assistant = useAssistantStore();
 const { searchQuery } = storeToRefs(store);
 const { theme } = storeToRefs(settings);
+
+/** Labs → "Enable AI features" + Needle: robot assistant button in the search bar. */
+const needleEnabled = computed(() => settings.labsAiEnabled && settings.labsNeedleEnabled);
+/** Labs → "Enable AI features" + Whistle: dictation mic button in the search bar. */
+const whistleEnabled = computed(() => settings.labsAiEnabled && settings.labsWhistleEnabled);
+
+/** Dictation appends the transcript to the search query. */
+const dictation = useDictation(
+  (text) => {
+    store.setSearchQuery(searchQuery.value ? `${searchQuery.value} ${text}` : text);
+  },
+  { toast: showToast, warn: (m) => showToast(m, 6000) },
+);
 
 const searchRef = ref<HTMLInputElement | null>(null);
 
@@ -85,6 +102,29 @@ function toggleTheme() {
         @click="store.setSearchQuery('')"
       >
         <FeatherIcon name="x" class="h-3.5 w-3.5" />
+      </button>
+      <!-- Dictation (Labs → Whistle): mic button on the search input. -->
+      <button
+        v-if="whistleEnabled"
+        type="button"
+        class="topbar-search-clear"
+        :class="{ '!text-primary': dictation.recording.value }"
+        aria-label="Dictation"
+        :title="dictation.recording.value ? 'Listening — tap to stop' : 'Dictation'"
+        @click="void dictation.toggle()"
+      >
+        <FeatherIcon name="microphone" class="h-3.5 w-3.5" />
+      </button>
+      <!-- AI assistant (Labs → Needle): robot button opens the chat overlay. -->
+      <button
+        v-if="needleEnabled"
+        type="button"
+        class="topbar-search-clear"
+        aria-label="AI assistant"
+        title="AI assistant"
+        @click="assistant.toggle()"
+      >
+        <FeatherIcon name="robot-happy" class="h-4 w-4" />
       </button>
     </div>
 

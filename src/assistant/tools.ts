@@ -8,7 +8,7 @@
  * the runner-up; otherwise the assistant replies with clickable candidates.
  */
 
-import type { CatalogTrack } from "../types";
+import type { CatalogTrack } from "../api";
 import type { AssistantToolCall, ToolSchema } from "./engine";
 
 /** Minimum score for a match to count as confident. */

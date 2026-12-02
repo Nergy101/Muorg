@@ -1,15 +1,19 @@
 import { onUnmounted, ref } from "vue";
 import { transcribeWithWhistle } from "../assistant/whistle";
-import { showToast, showWarning } from "./useToast";
+
+export interface DictationNotify {
+  toast?: (msg: string) => void;
+  warn?: (msg: string) => void;
+}
 
 /**
  * Dictation for text inputs, backed by Whistle (on-device speech-to-text —
  * only active when the Labs → Whistle setting is enabled). Records from the
  * mic with MediaRecorder, decodes to 16 kHz mono PCM and hands it to Whistle;
  * the transcript is reported through `onResult` (the caller inserts it into
- * its input).
+ * its input). Toast/warning messages go through the host app's `notify`.
  */
-export function useDictation(onResult: (text: string) => void) {
+export function useDictation(onResult: (text: string) => void, notify: DictationNotify = {}) {
   const recording = ref(false);
   const busy = ref(false);
 
@@ -36,7 +40,7 @@ export function useDictation(onResult: (text: string) => void) {
     try {
       mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
-      showWarning("Microphone access was denied — dictation needs mic permission.");
+      notify.warn?.("Microphone access was denied — dictation needs mic permission.");
       return;
     }
     chunks = [];
@@ -52,7 +56,7 @@ export function useDictation(onResult: (text: string) => void) {
           const text = (await transcribeWithWhistle(pcm)).trim();
           if (text) onResult(text);
         } catch (err) {
-          showWarning(`Dictation failed: ${err instanceof Error ? err.message : String(err)}`);
+          notify.warn?.(`Dictation failed: ${err instanceof Error ? err.message : String(err)}`);
         } finally {
           busy.value = false;
           mediaStream?.getTracks().forEach((t) => t.stop());
@@ -63,7 +67,7 @@ export function useDictation(onResult: (text: string) => void) {
     };
     recorder.start();
     recording.value = true;
-    showToast("Listening… tap the microphone again to stop.");
+    notify.toast?.("Listening… tap the microphone again to stop.");
   }
 
   function stop(): void {

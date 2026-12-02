@@ -1,0 +1,132 @@
+import { defineStore } from "pinia";
+import type { CatalogTrack } from "@shared/api";
+import { useSettingsStore } from "./settings";
+import { useCatalogStore } from "./catalog";
+import {
+  completeWithNeedle,
+  onEngineStatus,
+  type ChatMessage,
+  type EngineStatus,
+} from "@shared/assistant/engine";
+import { ASSISTANT_TOOLS, SYSTEM_PROMPT, resolveToolCall } from "@shared/assistant/tools";
+
+export interface AssistantMessage {
+  role: "user" | "assistant";
+  text: string;
+  /** Disambiguation candidates the user can tap to play directly. */
+  candidates?: CatalogTrack[];
+}
+
+export const EXAMPLE_PROMPTS = [
+  "Play <song title> by <artist>",
+  "Play the album <album name>",
+  "Shuffle my library",
+];
+
+/**
+ * The Needle assistant (Settings → Labs → Enable AI features → Needle).
+ * Owns the chat overlay state and runs the on-device model; tool calls are
+ * resolved against the catalog and executed through the catalog store.
+ * Inert unless both Labs prefs are on.
+ */
+export const useAssistantStore = defineStore("assistant", {
+  state: () => ({
+    open: false,
+    messages: [] as AssistantMessage[],
+    thinking: false,
+    input: "",
+    status: "idle" as EngineStatus,
+  }),
+  getters: {
+    enabled(): boolean {
+      const s = useSettingsStore();
+      return s.labsAiEnabled && s.labsNeedleEnabled;
+    },
+  },
+  actions: {
+    init() {
+      onEngineStatus((s) => {
+        this.status = s;
+      });
+    },
+    toggle() {
+      if (!this.enabled) return;
+      this.open = !this.open;
+    },
+    close() {
+      this.open = false;
+    },
+    useExample(prompt: string) {
+      this.input = prompt;
+    },
+    async send(text: string) {
+      if (!this.enabled || this.thinking) return;
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      this.messages.push({ role: "user", text: trimmed });
+      this.input = "";
+      this.thinking = true;
+      try {
+        const history: ChatMessage[] = [
+          { role: "system", content: SYSTEM_PROMPT },
+          ...this.messages.map((m) => ({ role: m.role, content: m.text })),
+        ];
+        const result = await completeWithNeedle(history, ASSISTANT_TOOLS);
+        const call = result.toolCalls[0];
+        if (call) {
+          const catalog = useCatalogStore();
+          await this.execute(resolveToolCall(call, catalog.tracks));
+        } else {
+          this.messages.push({ role: "assistant", text: result.text || "…" });
+        }
+      } catch (err) {
+        this.messages.push({
+          role: "assistant",
+          text: `Something went wrong: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      } finally {
+        this.thinking = false;
+      }
+    },
+    async execute(action: ReturnType<typeof resolveToolCall>) {
+      const catalog = useCatalogStore();
+      switch (action.kind) {
+        case "play_track":
+          catalog.setQueueFromContext(action.queue.map((t) => t.id));
+          catalog.setSelection([action.track.id]);
+          catalog.setPlayRequestTrackId(action.track.id);
+          this.messages.push({ role: "assistant", text: action.reply });
+          break;
+        case "play_album":
+        case "play_artist": {
+          const ids = action.queue.map((t) => t.id);
+          catalog.setQueueFromContext(ids);
+          catalog.setSelection([ids[0]]);
+          catalog.setPlayRequestTrackId(ids[0]);
+          this.messages.push({ role: "assistant", text: action.reply });
+          break;
+        }
+        case "shuffle_all":
+          catalog.startShuffleAll(action.queue);
+          this.messages.push({ role: "assistant", text: action.reply });
+          break;
+        case "ambiguous":
+          this.messages.push({ role: "assistant", text: action.reply, candidates: action.candidates });
+          break;
+        case "no_match":
+          this.messages.push({ role: "assistant", text: action.reply });
+          break;
+      }
+    },
+    async playCandidate(track: CatalogTrack) {
+      const catalog = useCatalogStore();
+      catalog.setQueueFromContext([track.id]);
+      catalog.setSelection([track.id]);
+      catalog.setPlayRequestTrackId(track.id);
+      this.messages.push({
+        role: "assistant",
+        text: `Playing “${track.title}”${track.artist ? ` by ${track.artist}` : ""}.`,
+      });
+    },
+  },
+});

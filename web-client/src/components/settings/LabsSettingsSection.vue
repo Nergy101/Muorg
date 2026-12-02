@@ -73,7 +73,7 @@ import { onMounted } from "vue";
 import MageIcon from "../MageIcon.vue";
 import { useSettingsStore } from "../../stores/settings";
 import { useLabsModels } from "../../composables/useLabsModels";
-import { LABS_MODELS, type LabsModelId } from "../../assistant/models";
+import { LABS_MODELS, type LabsModelId } from "@shared/assistant/models";
 
 const ROW = "flex min-h-14 items-center justify-between gap-4 px-4 py-2";
 const SUBHEAD =

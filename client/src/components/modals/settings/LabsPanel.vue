@@ -9,7 +9,7 @@
           type="checkbox"
           :checked="settings.labsAiEnabled"
           class="rounded border-outline"
-          @change="settings.setLabsAiEnabled((($event.target as HTMLInputElement).checked))"
+          @change="onMasterToggle(($event.target as HTMLInputElement).checked)"
         />
         Enable AI features
       </label>
@@ -26,7 +26,7 @@
           :checked="settings.labsAiEnabled && settings.labsNeedleEnabled"
           :disabled="!settings.labsAiEnabled"
           class="rounded border-outline"
-          @change="settings.setLabsNeedleEnabled((($event.target as HTMLInputElement).checked))"
+          @change="onModelToggle('needle', ($event.target as HTMLInputElement).checked)"
         />
         Needle
       </label>
@@ -45,7 +45,7 @@
           :checked="settings.labsAiEnabled && settings.labsWhistleEnabled"
           :disabled="!settings.labsAiEnabled"
           class="rounded border-outline"
-          @change="settings.setLabsWhistleEnabled((($event.target as HTMLInputElement).checked))"
+          @change="onModelToggle('whistle', ($event.target as HTMLInputElement).checked)"
         />
         Whistle
       </label>
@@ -73,6 +73,23 @@
  * the master switch is on (the store clears both when it is turned off).
  */
 import { useSettingsStore } from "../../../stores/settings";
+import { removeModelFromDevice, type LabsModelId } from "@shared/assistant/models";
 
 const settings = useSettingsStore();
+
+/** Turning a model (or the master switch) off deletes its cached model file
+ *  from this device. */
+async function onModelToggle(id: LabsModelId, on: boolean): Promise<void> {
+  if (id === "needle") settings.setLabsNeedleEnabled(on);
+  else settings.setLabsWhistleEnabled(on);
+  if (!on) await removeModelFromDevice(id);
+}
+
+async function onMasterToggle(on: boolean): Promise<void> {
+  settings.setLabsAiEnabled(on);
+  if (!on) {
+    await removeModelFromDevice("needle");
+    await removeModelFromDevice("whistle");
+  }
+}
 </script>

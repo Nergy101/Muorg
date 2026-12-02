@@ -1,5 +1,5 @@
 import { reactive, ref } from "vue";
-import { ensureModelDownloaded, LABS_MODELS, modelDownloaded, removeModelFromDevice, type LabsModelId } from "../assistant/models";
+import { ensureModelDownloaded, LABS_MODELS, modelDownloaded, removeModelFromDevice, type LabsModelId } from "@shared/assistant/models";
 import { loadPref, savePref } from "../stores/prefs";
 
 export type LabsModelStatus = "not-downloaded" | "downloading" | "downloaded" | "removed";
