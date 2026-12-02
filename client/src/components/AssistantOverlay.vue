@@ -151,6 +151,28 @@
                 <span class="block truncate text-[13px] font-semibold text-on-surface">{{ pl.name }}</span>
                 <span class="block text-[11.5px] text-on-surface-variant">Playlist</span>
               </span>
+              <span class="flex shrink-0 items-center">
+                <span
+                  role="button"
+                  tabindex="-1"
+                  class="rounded p-1 text-on-surface-variant hover:text-primary"
+                  aria-label="Play playlist"
+                  title="Play"
+                  @click.stop="void assistant.playPlaylistOption(pl)"
+                >
+                  <FeatherIcon name="play" class="h-4 w-4" />
+                </span>
+                <span
+                  role="button"
+                  tabindex="-1"
+                  class="rounded p-1 text-on-surface-variant hover:text-primary"
+                  aria-label="Shuffle playlist"
+                  title="Shuffle"
+                  @click.stop="void assistant.shufflePlaylistOption(pl)"
+                >
+                  <FeatherIcon name="shuffle" class="h-4 w-4" />
+                </span>
+              </span>
               <FeatherIcon name="chevron-right" class="h-4 w-4 shrink-0 text-on-surface-variant" />
             </button>
           </div>

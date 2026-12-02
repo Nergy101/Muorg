@@ -4,6 +4,7 @@ import type { AlbumGridItem } from "../components/library/AlbumGridView.vue";
 import { useSettingsStore } from "./settings";
 import { useCatalogStore } from "./catalog";
 import { usePlaylistStore } from "./playlists";
+import { getPlaylistEntries } from "../api/playlists";
 import { useSettingsStore as useDesktopSettings } from "./settings";
 import { navigate, type ViewName } from "../state/navigation";
 import { playerAudioEl } from "../state/playerControls";
@@ -311,6 +312,44 @@ export const useAssistantStore = defineStore("assistant", {
         { tracks: useCatalogStore().tracks },
       );
       await this.execute(action);
+    },
+    /** Resolves a playlist's track objects in saved order. */
+    async playlistTracks(id: number): Promise<CatalogTrack[]> {
+      const entries = await getPlaylistEntries(id);
+      const all = useCatalogStore().tracks;
+      return entries
+        .map((e) => all.find((t) => t.id === e.track_id))
+        .filter((t): t is CatalogTrack => !!t);
+    },
+    /** Plays a playlist from its card's play button in the chat. */
+    async playPlaylistOption(opt: { id: number; name: string }) {
+      const tracks = await this.playlistTracks(opt.id);
+      if (!tracks.length) {
+        this.messages.push({ role: "assistant", text: `“${opt.name}” is empty.` });
+        return;
+      }
+      const catalog = useCatalogStore();
+      const ids = tracks.map((t) => t.id);
+      catalog.setQueueFromContext(ids);
+      catalog.setSelection([ids[0]]);
+      catalog.setPlayRequestTrackId(ids[0]);
+      this.messages.push({ role: "assistant", text: `Playing “${opt.name}”.`, action: true, track: tracks[0] });
+    },
+    /** Shuffles a playlist from its card's shuffle button in the chat. */
+    async shufflePlaylistOption(opt: { id: number; name: string }) {
+      const tracks = await this.playlistTracks(opt.id);
+      if (!tracks.length) {
+        this.messages.push({ role: "assistant", text: `“${opt.name}” is empty.` });
+        return;
+      }
+      useCatalogStore().startShuffleAll(tracks);
+      this.messages.push({
+        role: "assistant",
+        text: `Shuffling “${opt.name}”.`,
+        action: true,
+        track: tracks[0],
+        openQueue: true,
+      });
     },
   },
 });
