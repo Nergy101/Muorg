@@ -16,6 +16,8 @@ export interface AssistantMessage {
   error?: boolean;
   /** True when the message reports an action the agent just performed. */
   action?: boolean;
+  /** The engine's confidence for this reply (0–1), if it reported one. */
+  confidence?: number;
 }
 
 export const EXAMPLE_PROMPTS = [
@@ -72,9 +74,9 @@ export const useAssistantStore = defineStore("assistant", () => {
       // in suppressed_calls and must become a text reply instead.
       if (call && (result.confidence ?? 1) >= 0.5) {
         const action = resolveToolCall(call, useLibraryStore().tracks);
-        await execute(action);
+        await execute(action, result.confidence);
       } else {
-        messages.value.push({ role: "assistant", text: result.text.trim() || "I'm not sure how to help with that." });
+        messages.value.push({ role: "assistant", text: result.text.trim() || "I'm not sure how to help with that.", confidence: result.confidence });
       }
     } catch (err) {
       messages.value.push({
@@ -88,12 +90,12 @@ export const useAssistantStore = defineStore("assistant", () => {
   }
 
   /** Runs a resolved action through the player and appends the reply. */
-  async function execute(action: ReturnType<typeof resolveToolCall>): Promise<void> {
+  async function execute(action: ReturnType<typeof resolveToolCall>, confidence?: number): Promise<void> {
     const player = usePlayerStore();
     switch (action.kind) {
       case "play_track":
         await player.playTrack(action.track, action.queue);
-        messages.value.push({ role: "assistant", text: action.reply, action: true });
+        messages.value.push({ role: "assistant", text: action.reply, action: true, confidence });
         break;
       case "play_album":
       case "play_artist":
@@ -101,14 +103,14 @@ export const useAssistantStore = defineStore("assistant", () => {
         const first = action.queue[0];
         if (action.kind === "shuffle_all") player.startShuffleAll(action.queue);
         else await player.playTrack(first, action.queue);
-        messages.value.push({ role: "assistant", text: action.reply, action: true });
+        messages.value.push({ role: "assistant", text: action.reply, action: true, confidence });
         break;
       }
       case "ambiguous":
         messages.value.push({ role: "assistant", text: action.reply, candidates: action.candidates });
         break;
       case "no_match":
-        messages.value.push({ role: "assistant", text: action.reply, action: true });
+        messages.value.push({ role: "assistant", text: action.reply, action: true, confidence });
         break;
     }
   }

@@ -63,6 +63,9 @@
               <FeatherIcon name="check-circle" class="h-3.5 w-3.5" />Did:
             </span>{{ m.text }}
           </p>
+          <p v-if="m.confidence != null" class="pt-0.5 text-xs text-on-surface-variant">
+            confidence {{ Math.round(m.confidence * 100) }}%
+          </p>
           <button
             v-if="m.error"
             type="button"

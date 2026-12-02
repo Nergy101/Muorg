@@ -19,6 +19,8 @@ export interface AssistantMessage {
   error?: boolean;
   /** True when the message reports an action the agent just performed. */
   action?: boolean;
+  /** The engine's confidence for this reply (0–1), if it reported one. */
+  confidence?: number;
 }
 
 export const EXAMPLE_PROMPTS = [
@@ -81,9 +83,9 @@ export const useAssistantStore = defineStore("assistant", {
         // in suppressed_calls and must become a text reply instead.
         if (call && (result.confidence ?? 1) >= 0.5) {
           const catalog = useCatalogStore();
-          await this.execute(resolveToolCall(call, catalog.tracks));
+          await this.execute(resolveToolCall(call, catalog.tracks), result.confidence);
         } else {
-          this.messages.push({ role: "assistant", text: result.text.trim() || "I'm not sure how to help with that." });
+          this.messages.push({ role: "assistant", text: result.text.trim() || "I'm not sure how to help with that.", confidence: result.confidence });
         }
       } catch (err) {
         this.messages.push({
@@ -95,14 +97,14 @@ export const useAssistantStore = defineStore("assistant", {
         this.thinking = false;
       }
     },
-    async execute(action: ReturnType<typeof resolveToolCall>) {
+    async execute(action: ReturnType<typeof resolveToolCall>, confidence?: number) {
       const catalog = useCatalogStore();
       switch (action.kind) {
         case "play_track":
           catalog.setQueueFromContext(action.queue.map((t) => t.id));
           catalog.setSelection([action.track.id]);
           catalog.setPlayRequestTrackId(action.track.id);
-          this.messages.push({ role: "assistant", text: action.reply, action: true });
+          this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });
           break;
         case "play_album":
         case "play_artist": {
@@ -110,18 +112,18 @@ export const useAssistantStore = defineStore("assistant", {
           catalog.setQueueFromContext(ids);
           catalog.setSelection([ids[0]]);
           catalog.setPlayRequestTrackId(ids[0]);
-          this.messages.push({ role: "assistant", text: action.reply, action: true });
+          this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });
           break;
         }
         case "shuffle_all":
           catalog.startShuffleAll(action.queue);
-          this.messages.push({ role: "assistant", text: action.reply, action: true });
+          this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });
           break;
         case "ambiguous":
           this.messages.push({ role: "assistant", text: action.reply, candidates: action.candidates });
           break;
         case "no_match":
-          this.messages.push({ role: "assistant", text: action.reply, action: true });
+          this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });
           break;
       }
     },
