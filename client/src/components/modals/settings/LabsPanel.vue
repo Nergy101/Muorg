@@ -61,6 +61,19 @@
         16.9 MB model downloaded on first use). Adds a Dictation microphone button
         to text inputs so you can speak instead of typing.
       </p>
+      <div v-if="settings.labsAiEnabled && settings.labsWhistleEnabled" class="mt-2 flex items-center gap-2">
+        <button
+          type="button"
+          class="rounded-full bg-surface-container px-3 py-1.5 text-xs text-on-surface ring-1 ring-outline/15 hover:bg-surface-variant"
+          @click="void mic.request()"
+        >
+          Allow Microphone Access
+        </button>
+        <span class="flex items-center gap-1 text-xs" :class="micClass">
+          <FeatherIcon v-if="mic.state.value === 'granted'" name="check-circle" class="h-3.5 w-3.5 text-green-500" />
+          {{ micLabel }}
+        </span>
+      </div>
     </div>
   </div>
 </template>
@@ -72,10 +85,31 @@
  * client's LabsSettingsSection; the model switches only take effect while
  * the master switch is on (the store clears both when it is turned off).
  */
+import { computed } from "vue";
+import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import { useSettingsStore } from "../../../stores/settings";
 import { removeModelFromDevice, type LabsModelId } from "@shared/assistant/models";
+import { useMicPermission } from "@shared/composables/useMicPermission";
 
 const settings = useSettingsStore();
+const mic = useMicPermission();
+
+const micLabel = computed(() => {
+  switch (mic.state.value) {
+    case "granted":
+      return "Microphone access granted";
+    case "denied":
+      return "Microphone access denied";
+    case "prompt":
+      return "Not granted yet";
+    default:
+      return "Permission unknown";
+  }
+});
+
+const micClass = computed(() =>
+  mic.state.value === "granted" ? "text-green-600 dark:text-green-400" : "text-on-surface-variant",
+);
 
 /** Turning a model (or the master switch) off deletes its cached model file
  *  from this device. */

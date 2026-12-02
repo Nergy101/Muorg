@@ -43,6 +43,20 @@
         <div v-if="models.status[model.id] === 'downloading'" class="mt-1 h-1.5 w-full max-w-48 overflow-hidden rounded-full bg-surface-variant">
           <div class="h-full rounded-full bg-primary transition-[width]" :style="{ width: `${models.progress[model.id] * 100}%` }" />
         </div>
+        <!-- Whistle needs mic access for dictation -->
+        <div v-if="model.id === 'whistle' && settings.labsAiEnabled && settings.labsWhistleEnabled" class="pt-1 flex items-center gap-2">
+          <button
+            type="button"
+            class="rounded-full bg-surface-container px-3 py-1 text-body-sm text-on-surface ring-1 ring-outline/10 lg:hover:opacity-80"
+            @click="void mic.request()"
+          >
+            Allow Microphone Access
+          </button>
+          <span class="flex items-center gap-1 text-body-sm" :class="micClass">
+            <MageIcon v-if="mic.state.value === 'granted'" name="check-circle-fill" class="h-4 w-4 text-green-500" />
+            {{ micLabel }}
+          </span>
+        </div>
       </div>
       <button
         type="button"
@@ -69,10 +83,11 @@
  * deleted ("Removed from device") when a model or the master switch is
  * turned off.
  */
-import { onMounted } from "vue";
+import { computed, onMounted } from "vue";
 import MageIcon from "../MageIcon.vue";
 import { useSettingsStore } from "../../stores/settings";
 import { useLabsModels } from "../../composables/useLabsModels";
+import { useMicPermission } from "@shared/composables/useMicPermission";
 import { LABS_MODELS, type LabsModelId } from "@shared/assistant/models";
 
 const ROW = "flex min-h-14 items-center justify-between gap-4 px-4 py-2";
@@ -81,6 +96,24 @@ const SUBHEAD =
 
 const settings = useSettingsStore();
 const models = useLabsModels();
+const mic = useMicPermission();
+
+const micLabel = computed(() => {
+  switch (mic.state.value) {
+    case "granted":
+      return "Microphone access granted";
+    case "denied":
+      return "Microphone access denied";
+    case "prompt":
+      return "Not granted yet";
+    default:
+      return "Permission unknown";
+  }
+});
+
+const micClass = computed(() =>
+  mic.state.value === "granted" ? "text-green-600 dark:text-green-400" : "text-on-surface-variant",
+);
 
 interface ModelRow {
   id: LabsModelId;
