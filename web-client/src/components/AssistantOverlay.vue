@@ -130,16 +130,22 @@
               {{ g }}
             </button>
           </div>
-          <div v-if="m.playlistOptions?.length" class="mt-1 flex flex-wrap gap-1">
-            <button
-              v-for="pl in m.playlistOptions"
-              :key="pl.id"
-              type="button"
-              class="rounded-full bg-surface px-2.5 py-1 text-body-sm text-on-surface ring-1 ring-outline/10 lg:hover:opacity-80"
-              @click="assistant.openPlaylist(pl)"
-            >
-              {{ pl.name }}
-            </button>
+          <div v-if="m.playlistOptions?.length" class="mt-1 grid grid-cols-2 gap-1.5">
+            <template v-for="pl in m.playlistOptions" :key="pl.id">
+              <PlaylistCard
+                v-if="playlistById(pl.id)"
+                :playlist="playlistById(pl.id)!"
+                @open="assistant.openPlaylist(pl)"
+              />
+              <button
+                v-else
+                type="button"
+                class="rounded-full bg-surface px-2.5 py-1 text-body-sm text-on-surface ring-1 ring-outline/10 lg:hover:opacity-80"
+                @click="assistant.openPlaylist(pl)"
+              >
+                {{ pl.name }}
+              </button>
+            </template>
           </div>
           <div v-if="m.albumOptions?.length" class="mt-1 grid grid-cols-2 gap-1.5">
             <AlbumCard
@@ -218,8 +224,10 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import MageIcon from "./MageIcon.vue";
 import AlbumCard from "./AlbumCard.vue";
+import PlaylistCard from "./PlaylistCard.vue";
 import { useAssistantStore, EXAMPLE_PROMPTS, type AssistantMessage } from "../stores/assistant";
 import { useLibraryStore } from "../stores/library";
+import { usePlaylistStore } from "../stores/playlists";
 import { useSettingsStore } from "../stores/settings";
 import { useRouter } from "vue-router";
 import { modelProgress, modelStatus } from "@shared/assistant/models";
@@ -237,9 +245,15 @@ async function copyError(text: string): Promise<void> {
 
 const assistant = useAssistantStore();
 const lib = useLibraryStore();
+const playlistStore = usePlaylistStore();
 const settings = useSettingsStore();
 const router = useRouter();
 const scrollEl = ref<HTMLElement | null>(null);
+
+/** Full playlist record for a playlist suggestion (for the card). */
+function playlistById(id: number) {
+  return playlistStore.playlists.find((p) => p.id === id);
+}
 
 /** Labs → "Enable AI features" + Whistle: mic button in the chat input. */
 const whistleEnabled = computed(() => settings.labsAiEnabled && settings.labsWhistleEnabled);

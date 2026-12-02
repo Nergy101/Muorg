@@ -136,15 +136,21 @@
               {{ g }}
             </button>
           </div>
-          <div v-if="m.playlistOptions?.length" class="mt-1 flex flex-wrap gap-1">
+          <div v-if="m.playlistOptions?.length" class="mt-1 grid grid-cols-1 gap-1.5">
             <button
               v-for="pl in m.playlistOptions"
               :key="pl.id"
               type="button"
-              class="rounded-full bg-surface px-2.5 py-1 text-xs text-on-surface ring-1 ring-outline/10 lg:hover:opacity-80"
+              class="flex items-center gap-2 rounded-lg bg-surface px-2 py-1.5 text-left ring-1 ring-outline/10 hover:bg-surface-variant"
               @click="assistant.openPlaylist(pl)"
             >
-              {{ pl.name }}
+              <span class="pl-icon pl-icon-glass flex h-8 w-8 shrink-0 items-center justify-center rounded-lg">
+                <PlaylistIcon :icon="playlistById(pl.id)?.icon" class="h-4 w-4" />
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-xs font-semibold text-on-surface">{{ pl.name }}</span>
+                <span class="block text-[11px] text-on-surface-variant">Playlist</span>
+              </span>
             </button>
           </div>
           <div v-if="m.albumOptions?.length" class="mt-1 grid grid-cols-2 gap-1.5">
@@ -222,6 +228,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
+import PlaylistIcon from "@shared/components/PlaylistIcon.vue";
 import AlbumGridCard from "./library/AlbumGridCard.vue";
 import { navigate } from "../state/navigation";
 
@@ -270,6 +277,7 @@ function onHeaderPointerDown(e: PointerEvent): void {
 import { useAssistantStore, EXAMPLE_PROMPTS, type AssistantMessage } from "../stores/assistant";
 import { useSettingsStore } from "../stores/settings";
 import { useCatalogStore } from "../stores/catalog";
+import { usePlaylistStore } from "../stores/playlists";
 import type { CatalogTrack } from "@shared/api";
 import { modelProgress, modelStatus } from "@shared/assistant/models";
 import { useDictation } from "@shared/composables/useDictation";
@@ -287,7 +295,13 @@ async function copyError(text: string): Promise<void> {
 const assistant = useAssistantStore();
 const settings = useSettingsStore();
 const catalog = useCatalogStore();
+const playlistStore = usePlaylistStore();
 const scrollEl = ref<HTMLElement | null>(null);
+
+/** Full playlist record for a playlist suggestion (for the card icon). */
+function playlistById(id: number) {
+  return playlistStore.playlists.find((p) => p.id === id);
+}
 
 /** Labs → "Enable AI features" + Whistle: mic button in the chat input. */
 const whistleEnabled = computed(() => settings.labsAiEnabled && settings.labsWhistleEnabled);
