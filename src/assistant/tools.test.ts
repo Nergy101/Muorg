@@ -20,8 +20,10 @@ const library = [
   track({ id: 2, title: "So What", artist: "Miles Davis", album: "Kind of Blue", album_artist: "Miles Davis", track_number: 1 }),
   track({ id: 3, title: "Blue in Green", artist: "Bill Evans", album: "Peace Piece", album_artist: "Bill Evans", track_number: 3 }),
   track({ id: 4, title: "Autumn Leaves", artist: "Bill Evans", album: "Peace Piece", album_artist: "Bill Evans", track_number: 1 }),
-  track({ id: 5, title: "Dancing Queen", artist: "ABBA", album: "Greatest Hits", album_artist: "ABBA", track_number: 1 }),
-  track({ id: 6, title: "Bohemian Rhapsody", artist: "Queen", album: "Greatest Hits", album_artist: "Queen", track_number: 1 }),
+  track({ id: 5, title: "Dancing Queen", artist: "ABBA", album: "Greatest Hits", album_artist: "ABBA", track_number: 1, genre: "Pop" }),
+  track({ id: 6, title: "Bohemian Rhapsody", artist: "Queen", album: "Greatest Hits", album_artist: "Queen", track_number: 1, genre: "Rock" }),
+  track({ id: 7, title: "Chop Suey!", artist: "System of a Down", album: "Toxicity", album_artist: "System of a Down", track_number: 1, genre: "Metalcore" }),
+  track({ id: 8, title: "Basket Case", artist: "Green Day", album: "Dookie", album_artist: "Green Day", track_number: 1, genre: "Punk Rock" }),
 ];
 
 describe("matchTracks", () => {
@@ -75,7 +77,7 @@ describe("resolveToolCall", () => {
   it("shuffles everything", () => {
     const action = resolveToolCall({ name: "shuffle_all", arguments: {} }, library);
     expect(action.kind).toBe("shuffle_all");
-    if (action.kind === "shuffle_all") expect(action.queue.length).toBe(6);
+    if (action.kind === "shuffle_all") expect(action.queue.length).toBe(8);
   });
 
   it("asks when an album name is ambiguous across artists", () => {
@@ -111,6 +113,26 @@ describe("resolveToolCall", () => {
     );
     expect(action.kind).toBe("play_track");
     if (action.kind === "play_track") expect(action.track.id).toBe(3);
+  });
+
+  it("shuffles an exact genre match ('play Metalcore')", () => {
+    const action = resolveToolCall({ name: "play_genre", arguments: { name: "Metalcore" } }, library);
+    expect(action.kind).toBe("shuffle_genre");
+    if (action.kind === "shuffle_genre") {
+      expect(action.genre).toBe("metalcore");
+      expect(action.queue.map((t) => t.id)).toEqual([7]);
+    }
+  });
+
+  it("asks 'did you mean' with genre options when no exact genre match", () => {
+    const action = resolveToolCall({ name: "play_genre", arguments: { name: "punk" } }, library);
+    expect(action.kind).toBe("ambiguous");
+    if (action.kind === "ambiguous") expect(action.genreOptions).toContain("punk rock");
+  });
+
+  it("reports no match for unknown genres", () => {
+    const action = resolveToolCall({ name: "play_genre", arguments: { name: "zworg" } }, library);
+    expect(action.kind).toBe("no_match");
   });
 
   it("reports no match for unknown titles", () => {

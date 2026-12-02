@@ -80,6 +80,15 @@ export const ASSISTANT_TOOLS: ToolSchema[] = [
     description: "Shuffle the entire library.",
     parameters: { type: "object", properties: {} },
   },
+  {
+    name: "play_genre",
+    description: "Play a genre (e.g. Metalcore, Punk Rock) shuffled from the library.",
+    parameters: {
+      type: "object",
+      properties: { name: { type: "string", description: "Genre name" } },
+      required: ["name"],
+    },
+  },
 ];
 
 function norm(s: string | null | undefined): string {
@@ -175,6 +184,22 @@ export function matchArtists(name: string, tracks: CatalogTrack[]): { name: stri
     .sort((a, b) => b.score - a.score);
 }
 
+/** Ranks distinct genres by name match. */
+export function matchGenres(name: string, tracks: CatalogTrack[]): { name: string; tracks: CatalogTrack[]; score: number }[] {
+  const groups = new Map<string, CatalogTrack[]>();
+  for (const t of tracks) {
+    const genre = norm(t.genre);
+    if (!genre) continue;
+    const list = groups.get(genre) ?? [];
+    list.push(t);
+    groups.set(genre, list);
+  }
+  return [...groups.entries()]
+    .map(([genre, list]) => ({ name: genre, tracks: list, score: scoreText(name, genre) }))
+    .filter((g) => g.score > 0)
+    .sort((a, b) => b.score - a.score);
+}
+
 function sortAlbum(tracks: CatalogTrack[]): CatalogTrack[] {
   return [...tracks].sort(
     (a, b) =>
@@ -200,7 +225,8 @@ export type ResolvedAction =
   | { kind: "shuffle_all"; queue: CatalogTrack[]; reply: string }
   | { kind: "shuffle_album"; album: string; queue: CatalogTrack[]; reply: string }
   | { kind: "shuffle_artist"; artist: string; queue: CatalogTrack[]; reply: string }
-  | { kind: "ambiguous"; candidates: CatalogTrack[]; reply: string; album?: { name: string; tracks: CatalogTrack[] } }
+  | { kind: "shuffle_genre"; genre: string; queue: CatalogTrack[]; reply: string }
+  | { kind: "ambiguous"; candidates: CatalogTrack[]; reply: string; album?: { name: string; tracks: CatalogTrack[] }; genreOptions?: string[] }
   | { kind: "no_match"; reply: string };
 
 /** Turns a model tool call into a concrete, confidence-checked action. */
@@ -258,6 +284,21 @@ export function resolveToolCall(call: AssistantToolCall, tracks: CatalogTrack[])
           : { kind: "play_artist", artist: top.name, queue: top.tracks, reply: `${verb} ${top.name}.` };
       }
       return { kind: "ambiguous", candidates: top.tracks.slice(0, 5), reply: `Did you mean ${top.name}?` };
+    }
+    case "play_genre": {
+      const name = String(args.name ?? "");
+      const ranked = matchGenres(name, tracks);
+      const top = ranked[0];
+      if (!top) return { kind: "no_match", reply: `I couldn't find a genre called “${name}”.` };
+      if (isConfident(top, ranked[1])) {
+        return { kind: "shuffle_genre", genre: top.name, queue: top.tracks, reply: `Shuffling ${top.name}.` };
+      }
+      return {
+        kind: "ambiguous",
+        candidates: top.tracks.slice(0, 5),
+        reply: "Did you mean one of these genres?",
+        genreOptions: ranked.slice(0, 5).map((g) => g.name),
+      };
     }
     case "shuffle_all": {
       if (tracks.length === 0) return { kind: "no_match", reply: "Your library is empty." };

@@ -24,6 +24,8 @@ export interface AssistantMessage {
   confidence?: number;
   /** Album card to show for a "playing album" action. */
   album?: AlbumGridItem;
+  /** Genre choices for a "did you mean…" genre reply. */
+  genreOptions?: string[];
 }
 
 export const EXAMPLE_PROMPTS = [
@@ -160,6 +162,7 @@ export const useAssistantStore = defineStore("assistant", {
           this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });
           break;
         }
+        case "shuffle_genre":
         case "shuffle_artist":
         case "shuffle_all":
           catalog.startShuffleAll(action.queue);
@@ -171,12 +174,18 @@ export const useAssistantStore = defineStore("assistant", {
             text: action.reply,
             candidates: action.candidates,
             album: action.album ? this.albumItem(action.album.name, action.album.tracks) : undefined,
+            genreOptions: action.genreOptions,
           });
           break;
         case "no_match":
           this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });
           break;
       }
+    },
+    /** Plays a genre tapped from a genre "did you mean" list (shuffled). */
+    async playGenre(name: string) {
+      const action = resolveToolCall({ name: "play_genre", arguments: { name } }, useCatalogStore().tracks);
+      await this.execute(action);
     },
     async playCandidate(track: CatalogTrack) {
       const catalog = useCatalogStore();
