@@ -26,7 +26,7 @@ const store = useCatalogStore();
 const settings = useSettingsStore();
 // Search results default to "below"; follow the global card layout only when enabled.
 const searchCardStyle = computed(() => (settings.searchResultsFollowLayout ? settings.cardStyle : "below"));
-const { searchQuery } = storeToRefs(store);
+const { searchQuery, currentPlayingTrackId } = storeToRefs(store);
 
 const historyAlbums = computed(() => settings.searchHistory.filter((h) => h.type === "album"));
 const historyArtists = computed(() => settings.searchHistory.filter((h) => h.type === "artist"));
@@ -467,6 +467,7 @@ function playTrackHit(track: CatalogTrack) {
               :data-track-id="track.id"
               type="button"
               class="flex w-full items-center gap-2.5 border-b border-outline/10 px-2 py-2 text-left transition-colors last:border-b-0 hover:bg-[color-mix(in_srgb,var(--primary)_9%,transparent)]"
+              :class="{ 'playing-row-outline': track.id === currentPlayingTrackId }"
               @click="playTrackHit(track)"
             >
               <TrackAlbumArt :path="track.path" size="small" class="!h-9 !w-9 shrink-0 rounded-md" />

@@ -69,7 +69,7 @@ function fmtDur(secs: number): string {
         type="button"
         class="flex w-full items-center gap-2.5 border-b border-outline/10 px-2 py-2 text-left transition-colors last:border-b-0"
         :class="currentPlayingTrackId === track.id
-          ? 'bg-[color-mix(in_srgb,var(--primary)_13%,transparent)]'
+          ? 'bg-[color-mix(in_srgb,var(--primary)_13%,transparent)] playing-row-outline'
           : 'hover:bg-[color-mix(in_srgb,var(--primary)_9%,transparent)]'"
         @click="playTrack(track)"
       >

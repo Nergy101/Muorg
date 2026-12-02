@@ -477,9 +477,16 @@ textarea:focus {
   background-color: rgba(91, 124, 50, 0.12) !important; /* softer dark-focus tint */
 }
 
-/* Currently playing track row – strong dark-primary background */
+/* Currently playing track row – strong dark-primary background + accent outline */
 .table-row-playing {
   background-color: #121d0b !important; /* darker greenish primary */
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+
+/* Accent outline marking the currently playing row in list-style views
+   (album / artist / playlist / mix / search results) */
+.playing-row-outline {
+  box-shadow: inset 0 0 0 2px var(--primary);
 }
 
 [data-theme="light"] .table-row-playing {
