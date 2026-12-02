@@ -35,16 +35,40 @@ export const ASSISTANT_TOOLS: ToolSchema[] = [
   },
   {
     name: "play_album",
-    description: "Play a whole album from the library.",
+    description: "Play a whole album from the library, optionally disambiguated by artist.",
     parameters: {
       type: "object",
-      properties: { name: { type: "string", description: "Album name" } },
+      properties: {
+        name: { type: "string", description: "Album name" },
+        artist: { type: "string", description: "Album artist, if the user said 'from <artist>'" },
+      },
       required: ["name"],
     },
   },
   {
     name: "play_artist",
     description: "Play all tracks by an artist from the library.",
+    parameters: {
+      type: "object",
+      properties: { name: { type: "string", description: "Artist name" } },
+      required: ["name"],
+    },
+  },
+  {
+    name: "shuffle_album",
+    description: "Shuffle a whole album from the library, optionally disambiguated by artist.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Album name" },
+        artist: { type: "string", description: "Album artist, if the user said 'from <artist>'" },
+      },
+      required: ["name"],
+    },
+  },
+  {
+    name: "shuffle_artist",
+    description: "Shuffle all tracks by an artist from the library.",
     parameters: {
       type: "object",
       properties: { name: { type: "string", description: "Artist name" } },
@@ -105,10 +129,22 @@ export function matchTracks(title: string, artist: string | undefined, tracks: C
     .sort((a, b) => b.score - a.score);
 }
 
-/** Ranks distinct albums by name match. */
-export function matchAlbums(name: string, tracks: CatalogTrack[]): { name: string; tracks: CatalogTrack[]; score: number }[] {
+/** Ranks distinct albums by name match, optionally restricted to an artist. */
+export function matchAlbums(
+  name: string,
+  tracks: CatalogTrack[],
+  artist?: string,
+): { name: string; tracks: CatalogTrack[]; score: number }[] {
+  const artistQ = norm(artist);
+  const pool = artistQ
+    ? tracks.filter(
+        (t) =>
+          scoreText(artistQ, t.album_artist) >= 0.7 ||
+          scoreText(artistQ, t.artist) >= 0.7,
+      )
+    : tracks;
   const groups = new Map<string, CatalogTrack[]>();
-  for (const t of tracks) {
+  for (const t of pool) {
     const key = albumKey(t);
     const list = groups.get(key) ?? [];
     list.push(t);
@@ -153,6 +189,8 @@ export type ResolvedAction =
   | { kind: "play_album"; album: string; queue: CatalogTrack[]; reply: string }
   | { kind: "play_artist"; artist: string; queue: CatalogTrack[]; reply: string }
   | { kind: "shuffle_all"; queue: CatalogTrack[]; reply: string }
+  | { kind: "shuffle_album"; album: string; queue: CatalogTrack[]; reply: string }
+  | { kind: "shuffle_artist"; artist: string; queue: CatalogTrack[]; reply: string }
   | { kind: "ambiguous"; candidates: CatalogTrack[]; reply: string }
   | { kind: "no_match"; reply: string };
 
@@ -182,23 +220,33 @@ export function resolveToolCall(call: AssistantToolCall, tracks: CatalogTrack[])
         reply: `Did you mean one of these?`,
       };
     }
-    case "play_album": {
+    case "play_album":
+    case "shuffle_album": {
       const name = String(args.name ?? "");
-      const ranked = matchAlbums(name, tracks);
+      const artist = args.artist != null ? String(args.artist) : undefined;
+      const ranked = matchAlbums(name, tracks, artist);
       const top = ranked[0];
+      const verb = call.name === "shuffle_album" ? "Shuffling" : "Playing";
+      const second = ranked[1];
       if (!top) return { kind: "no_match", reply: `I couldn't find an album called “${name}”.` };
-      if (top.score >= CONFIDENCE_THRESHOLD) {
-        return { kind: "play_album", album: top.name, queue: top.tracks, reply: `Playing the album “${top.name}”.` };
+      if (top.score >= CONFIDENCE_THRESHOLD && (!second || top.score - second.score >= CONFIDENCE_MARGIN)) {
+        return call.name === "shuffle_album"
+          ? { kind: "shuffle_album", album: top.name, queue: top.tracks, reply: `${verb} the album “${top.name}”.` }
+          : { kind: "play_album", album: top.name, queue: top.tracks, reply: `${verb} the album “${top.name}”.` };
       }
       return { kind: "ambiguous", candidates: top.tracks.slice(0, 5), reply: `Did you mean the album “${top.name}”?` };
     }
-    case "play_artist": {
+    case "play_artist":
+    case "shuffle_artist": {
       const name = String(args.name ?? "");
       const ranked = matchArtists(name, tracks);
       const top = ranked[0];
+      const verb = call.name === "shuffle_artist" ? "Shuffling" : "Playing";
       if (!top) return { kind: "no_match", reply: `I couldn't find an artist called “${name}”.` };
       if (top.score >= CONFIDENCE_THRESHOLD) {
-        return { kind: "play_artist", artist: top.name, queue: top.tracks, reply: `Playing ${top.name}.` };
+        return call.name === "shuffle_artist"
+          ? { kind: "shuffle_artist", artist: top.name, queue: top.tracks, reply: `${verb} ${top.name}.` }
+          : { kind: "play_artist", artist: top.name, queue: top.tracks, reply: `${verb} ${top.name}.` };
       }
       return { kind: "ambiguous", candidates: top.tracks.slice(0, 5), reply: `Did you mean ${top.name}?` };
     }

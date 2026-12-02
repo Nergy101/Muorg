@@ -20,6 +20,8 @@ const library = [
   track({ id: 2, title: "So What", artist: "Miles Davis", album: "Kind of Blue", album_artist: "Miles Davis", track_number: 1 }),
   track({ id: 3, title: "Blue in Green", artist: "Bill Evans", album: "Peace Piece", album_artist: "Bill Evans", track_number: 3 }),
   track({ id: 4, title: "Autumn Leaves", artist: "Bill Evans", album: "Peace Piece", album_artist: "Bill Evans", track_number: 1 }),
+  track({ id: 5, title: "Dancing Queen", artist: "ABBA", album: "Greatest Hits", album_artist: "ABBA", track_number: 1 }),
+  track({ id: 6, title: "Bohemian Rhapsody", artist: "Queen", album: "Greatest Hits", album_artist: "Queen", track_number: 1 }),
 ];
 
 describe("matchTracks", () => {
@@ -73,7 +75,42 @@ describe("resolveToolCall", () => {
   it("shuffles everything", () => {
     const action = resolveToolCall({ name: "shuffle_all", arguments: {} }, library);
     expect(action.kind).toBe("shuffle_all");
-    if (action.kind === "shuffle_all") expect(action.queue.length).toBe(4);
+    if (action.kind === "shuffle_all") expect(action.queue.length).toBe(6);
+  });
+
+  it("asks when an album name is ambiguous across artists", () => {
+    const action = resolveToolCall({ name: "play_album", arguments: { name: "Greatest Hits" } }, library);
+    expect(action.kind).toBe("ambiguous");
+  });
+
+  it("resolves 'play <album> from <artist>' via the artist hint", () => {
+    const action = resolveToolCall(
+      { name: "play_album", arguments: { name: "Greatest Hits", artist: "ABBA" } },
+      library,
+    );
+    expect(action.kind).toBe("play_album");
+    if (action.kind === "play_album") expect(action.queue.map((t) => t.id)).toEqual([5]);
+  });
+
+  it("shuffles an album ('shuffle <album>')", () => {
+    const action = resolveToolCall({ name: "shuffle_album", arguments: { name: "Kind of Blue" } }, library);
+    expect(action.kind).toBe("shuffle_album");
+    if (action.kind === "shuffle_album") expect(action.queue.map((t) => t.id)).toEqual([2, 1]);
+  });
+
+  it("shuffles an artist ('shuffle <artist>')", () => {
+    const action = resolveToolCall({ name: "shuffle_artist", arguments: { name: "Miles Davis" } }, library);
+    expect(action.kind).toBe("shuffle_artist");
+    if (action.kind === "shuffle_artist") expect(action.queue.length).toBe(2);
+  });
+
+  it("plays a track with artist hint ('play <track> from <artist>')", () => {
+    const action = resolveToolCall(
+      { name: "play_track", arguments: { title: "Blue in Green", artist: "Bill Evans" } },
+      library,
+    );
+    expect(action.kind).toBe("play_track");
+    if (action.kind === "play_track") expect(action.track.id).toBe(3);
   });
 
   it("reports no match for unknown titles", () => {

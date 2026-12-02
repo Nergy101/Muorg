@@ -34,7 +34,7 @@
       </button>
     </div>
 
-    <div v-show="!collapsed">
+    <div v-show="!collapsed" class="flex min-h-0 flex-1 flex-col">
 
     <!-- Model download progress (shared state from @shared/assistant/models) -->
     <div v-if="assistant.status === 'downloading-model'" class="px-3 pt-2">
@@ -50,7 +50,7 @@
     </div>
 
     <!-- Messages -->
-    <div ref="scrollEl" class="flex-1 space-y-2 overflow-y-auto px-3 py-2">
+    <div ref="scrollEl" class="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-2">
       <div v-if="assistant.messages.length === 0" class="flex flex-wrap gap-2 py-1">
         <button
           v-for="prompt in EXAMPLE_PROMPTS"

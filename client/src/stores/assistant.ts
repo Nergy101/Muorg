@@ -141,6 +141,17 @@ export const useAssistantStore = defineStore("assistant", {
           });
           break;
         }
+        case "shuffle_album": {
+          catalog.startShuffleAll(action.queue);
+          this.messages.push({
+            role: "assistant",
+            text: action.reply,
+            action: true,
+            confidence,
+            album: this.albumItem(action.album, action.queue),
+          });
+          break;
+        }
         case "play_artist": {
           const ids = action.queue.map((t) => t.id);
           catalog.setQueueFromContext(ids);
@@ -149,6 +160,7 @@ export const useAssistantStore = defineStore("assistant", {
           this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });
           break;
         }
+        case "shuffle_artist":
         case "shuffle_all":
           catalog.startShuffleAll(action.queue);
           this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });

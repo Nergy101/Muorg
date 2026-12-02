@@ -129,14 +129,25 @@ export const useAssistantStore = defineStore("assistant", () => {
           album: albumItem(action.album, action.queue),
         });
         break;
+      case "shuffle_album":
+        player.startShuffleAll(action.queue);
+        messages.value.push({
+          role: "assistant",
+          text: action.reply,
+          action: true,
+          confidence,
+          album: albumItem(action.album, action.queue),
+        });
+        break;
       case "play_artist":
-      case "shuffle_all": {
-        const first = action.queue[0];
-        if (action.kind === "shuffle_all") player.startShuffleAll(action.queue);
-        else await player.playTrack(first, action.queue);
+        await player.playTrack(action.queue[0], action.queue);
         messages.value.push({ role: "assistant", text: action.reply, action: true, confidence });
         break;
-      }
+      case "shuffle_artist":
+      case "shuffle_all":
+        player.startShuffleAll(action.queue);
+        messages.value.push({ role: "assistant", text: action.reply, action: true, confidence });
+        break;
       case "ambiguous":
         messages.value.push({ role: "assistant", text: action.reply, candidates: action.candidates });
         break;
