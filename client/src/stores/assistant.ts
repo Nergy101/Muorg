@@ -4,7 +4,7 @@ import type { AlbumGridItem } from "../components/library/AlbumGridView.vue";
 import { useSettingsStore } from "./settings";
 import { useCatalogStore } from "./catalog";
 import { usePlaylistStore } from "./playlists";
-import { getPlaylistTracks } from "../api/playlists";
+import { getPlaylistEntries, getPlaylistTracks } from "../api/playlists";
 import { useSettingsStore as useDesktopSettings } from "./settings";
 import { navigate, type ViewName } from "../state/navigation";
 import { playerAudioEl } from "../state/playerControls";
@@ -313,14 +313,21 @@ export const useAssistantStore = defineStore("assistant", {
       );
       await this.execute(action);
     },
-    /** Plays a playlist from its card's play button in the chat. Works with
-     *  track ids only — `catalog.tracks` holds just the streamed pages, so
-     *  resolving to track objects would wrongly report full playlists empty. */
+    /** Track ids of a playlist in saved order, via the id-list endpoint with
+     *  the entries endpoint as fallback (catalog.tracks only holds streamed
+     *  pages, so resolving to track objects is not reliable). */
+    async playlistTrackIds(id: number): Promise<number[]> {
+      const ids = await getPlaylistTracks(id);
+      if (ids.length) return ids;
+      const entries = await getPlaylistEntries(id);
+      return entries.map((e) => e.track_id);
+    },
+    /** Plays a playlist from its card's play button in the chat. */
     async playPlaylistOption(opt: { id: number; name: string }) {
       try {
-        const ids = await getPlaylistTracks(opt.id);
+        const ids = await this.playlistTrackIds(opt.id);
         if (!ids.length) {
-          this.messages.push({ role: "assistant", text: `“${opt.name}” is empty.` });
+          this.messages.push({ role: "assistant", text: `“${opt.name}” (id ${opt.id}) has no tracks on this server.` });
           return;
         }
         const catalog = useCatalogStore();
@@ -346,9 +353,9 @@ export const useAssistantStore = defineStore("assistant", {
     /** Shuffles a playlist from its card's shuffle button in the chat. */
     async shufflePlaylistOption(opt: { id: number; name: string }) {
       try {
-        const ids = await getPlaylistTracks(opt.id);
+        const ids = await this.playlistTrackIds(opt.id);
         if (!ids.length) {
-          this.messages.push({ role: "assistant", text: `“${opt.name}” is empty.` });
+          this.messages.push({ role: "assistant", text: `“${opt.name}” (id ${opt.id}) has no tracks on this server.` });
           return;
         }
         for (let i = ids.length - 1; i > 0; i--) {
