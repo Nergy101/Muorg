@@ -323,33 +323,49 @@ export const useAssistantStore = defineStore("assistant", {
     },
     /** Plays a playlist from its card's play button in the chat. */
     async playPlaylistOption(opt: { id: number; name: string }) {
-      const tracks = await this.playlistTracks(opt.id);
-      if (!tracks.length) {
-        this.messages.push({ role: "assistant", text: `“${opt.name}” is empty.` });
-        return;
+      try {
+        const tracks = await this.playlistTracks(opt.id);
+        if (!tracks.length) {
+          this.messages.push({ role: "assistant", text: `“${opt.name}” is empty.` });
+          return;
+        }
+        const catalog = useCatalogStore();
+        const ids = tracks.map((t) => t.id);
+        catalog.setQueueFromContext(ids);
+        catalog.setSelection([ids[0]]);
+        catalog.setPlayRequestTrackId(ids[0]);
+        this.messages.push({ role: "assistant", text: `Playing “${opt.name}”.`, action: true, track: tracks[0] });
+      } catch (err) {
+        this.messages.push({
+          role: "assistant",
+          text: `Something went wrong: ${err instanceof Error ? err.message : String(err)}`,
+          error: true,
+        });
       }
-      const catalog = useCatalogStore();
-      const ids = tracks.map((t) => t.id);
-      catalog.setQueueFromContext(ids);
-      catalog.setSelection([ids[0]]);
-      catalog.setPlayRequestTrackId(ids[0]);
-      this.messages.push({ role: "assistant", text: `Playing “${opt.name}”.`, action: true, track: tracks[0] });
     },
     /** Shuffles a playlist from its card's shuffle button in the chat. */
     async shufflePlaylistOption(opt: { id: number; name: string }) {
-      const tracks = await this.playlistTracks(opt.id);
-      if (!tracks.length) {
-        this.messages.push({ role: "assistant", text: `“${opt.name}” is empty.` });
-        return;
+      try {
+        const tracks = await this.playlistTracks(opt.id);
+        if (!tracks.length) {
+          this.messages.push({ role: "assistant", text: `“${opt.name}” is empty.` });
+          return;
+        }
+        useCatalogStore().startShuffleAll(tracks);
+        this.messages.push({
+          role: "assistant",
+          text: `Shuffling “${opt.name}”.`,
+          action: true,
+          track: tracks[0],
+          openQueue: true,
+        });
+      } catch (err) {
+        this.messages.push({
+          role: "assistant",
+          text: `Something went wrong: ${err instanceof Error ? err.message : String(err)}`,
+          error: true,
+        });
       }
-      useCatalogStore().startShuffleAll(tracks);
-      this.messages.push({
-        role: "assistant",
-        text: `Shuffling “${opt.name}”.`,
-        action: true,
-        track: tracks[0],
-        openQueue: true,
-      });
     },
   },
 });
