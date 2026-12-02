@@ -9,7 +9,7 @@
  */
 
 import { createCactusEngine, type CactusModule } from "./cactusEngine";
-import { ensureModelDownloaded } from "./models";
+import { ensureModelDownloaded, removeModelFromDevice } from "./models";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -80,9 +80,9 @@ function makeEngine(mod: CactusModule): NeedleEngine {
       const toolsJson = JSON.stringify(
         tools.map((t) => ({ type: "function", function: t })),
       );
-      if (init(system, toolsJson, "") !== 0) {
-        throw new Error(`cactus_init failed: ${lastError()}`);
-      }
+      // cactus_init returns a non-zero count on success — only complete's
+      // return code is an error signal.
+      init(system, toolsJson, "");
       const outPtr = mod._malloc(OUT_CAPACITY);
       try {
         const input = JSON.stringify(convo);
@@ -97,17 +97,22 @@ function makeEngine(mod: CactusModule): NeedleEngine {
   };
 }
 
-/** Parses the engine's JSON reply tolerantly into text + tool calls. */
+/** Parses the engine's JSON reply tolerantly into text + tool calls.
+ *  The engine answers with { type: "call", function_calls: [...] } or a text
+ *  variant; accept both that and the OpenAI-style tool_calls shape. */
 function parseCompletion(raw: string): CompletionResult {
   try {
     const data = JSON.parse(raw) as {
       text?: string;
       message?: string;
       content?: string;
+      function_calls?: { name?: string; arguments?: unknown }[];
       tool_calls?: { name?: string; function?: { name?: string; arguments?: unknown }; arguments?: unknown }[];
     };
     const text = data.text ?? data.message ?? data.content ?? "";
-    const calls: AssistantToolCall[] = (data.tool_calls ?? []).map((c) => {
+    const rawCalls: { name?: string; function?: { name?: string; arguments?: unknown }; arguments?: unknown }[] =
+      data.function_calls ?? data.tool_calls ?? [];
+    const calls: AssistantToolCall[] = rawCalls.map((c) => {
       const rawArgs = c.arguments ?? c.function?.arguments ?? {};
       return {
         name: c.name ?? c.function?.name ?? "",
@@ -125,19 +130,23 @@ async function loadEngine(): Promise<NeedleEngine> {
   try {
     const mod = await createCactusEngine();
     setStatus("downloading-model");
-    const modelBytes = await ensureModelDownloaded("needle");
-    // Copy the model into WASM memory via _malloc — cwrap's "array" arg would
-    // stack-allocate it, which fails for a 35 MB file. The length is an
-    // unsigned long long, so it must be passed as a BigInt.
     const load = mod.cwrap("cactus_load", "number", ["number", "number"]) as (ptr: number, n: bigint) => number;
     const lastError = mod.cwrap("cactus_last_error", "string", []) as () => string;
-    const modelPtr = mod._malloc(modelBytes.byteLength);
-    try {
-      mod.HEAPU8.set(new Uint8Array(modelBytes), modelPtr);
-      const handle = load(modelPtr, BigInt(modelBytes.byteLength));
-      if (handle < 0) throw new Error(`cactus_load failed: ${lastError() || "invalid model file?"}`);
-    } finally {
-      mod._free(modelPtr);
+    // Copy the model into WASM memory via _malloc — cwrap's "array" arg would
+    // stack-allocate it, which fails for a 35 MB file. The length is an
+    // unsigned long long, so it must be passed as a BigInt. If the load fails,
+    // the cached file may be corrupt: drop it, re-download, retry once.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt === 1) await removeModelFromDevice("needle");
+      const modelBytes = await ensureModelDownloaded("needle");
+      const modelPtr = mod._malloc(modelBytes.byteLength);
+      try {
+        mod.HEAPU8.set(new Uint8Array(modelBytes), modelPtr);
+        if (load(modelPtr, BigInt(modelBytes.byteLength)) >= 0) break;
+        if (attempt === 1) throw new Error(`cactus_load failed: ${lastError() || "invalid .cact model"}`);
+      } finally {
+        mod._free(modelPtr);
+      }
     }
     setStatus("ready");
     return makeEngine(mod);

@@ -9,7 +9,7 @@
  */
 
 import { createCactusEngine, type CactusModule } from "./cactusEngine";
-import { ensureModelDownloaded } from "./models";
+import { ensureModelDownloaded, removeModelFromDevice } from "./models";
 
 const OUT_CAPACITY = 16 * 1024;
 
@@ -56,18 +56,22 @@ function makeEngine(mod: CactusModule): WhistleEngine {
 
 async function loadEngine(): Promise<WhistleEngine> {
   const mod = await createCactusEngine();
-  const modelBytes = await ensureModelDownloaded("whistle");
-  // Copy the model into WASM memory via _malloc (cwrap "array" would
-  // stack-allocate it); the length is unsigned long long → pass a BigInt.
   const load = mod.cwrap("cactus_load", "number", ["number", "number"]) as (ptr: number, n: bigint) => number;
   const lastError = mod.cwrap("cactus_last_error", "string", []) as () => string;
-  const modelPtr = mod._malloc(modelBytes.byteLength);
-  try {
-    mod.HEAPU8.set(new Uint8Array(modelBytes), modelPtr);
-    const handle = load(modelPtr, BigInt(modelBytes.byteLength));
-    if (handle < 0) throw new Error(`cactus_load failed: ${lastError() || "invalid model file?"}`);
-  } finally {
-    mod._free(modelPtr);
+  // _malloc + HEAPU8 (cwrap "array" would stack-allocate the model); the
+  // length is unsigned long long → BigInt. On failure, drop the cached file,
+  // re-download and retry once (self-heals a corrupt cache entry).
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt === 1) await removeModelFromDevice("whistle");
+    const modelBytes = await ensureModelDownloaded("whistle");
+    const modelPtr = mod._malloc(modelBytes.byteLength);
+    try {
+      mod.HEAPU8.set(new Uint8Array(modelBytes), modelPtr);
+      if (load(modelPtr, BigInt(modelBytes.byteLength)) >= 0) break;
+      if (attempt === 1) throw new Error(`cactus_load failed: ${lastError() || "invalid .cact model"}`);
+    } finally {
+      mod._free(modelPtr);
+    }
   }
   return makeEngine(mod);
 }
