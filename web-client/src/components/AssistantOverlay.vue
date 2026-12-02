@@ -22,6 +22,19 @@
       </button>
     </div>
 
+    <!-- Model download progress (shared state from @shared/assistant/models) -->
+    <div v-if="assistant.status === 'downloading-model'" class="px-3 pt-2">
+      <div class="h-1.5 w-full overflow-hidden rounded-full bg-surface-variant">
+        <div
+          class="h-full rounded-full bg-primary transition-[width]"
+          :style="{ width: `${Math.round(modelProgress.needle * 100)}%` }"
+        />
+      </div>
+      <p class="pt-1 text-body-sm text-on-surface-variant">
+        Downloading Needle model… {{ Math.round(modelProgress.needle * 100) }}%
+      </p>
+    </div>
+
     <!-- Messages -->
     <div ref="scrollEl" class="flex-1 space-y-2 overflow-y-auto px-3 py-2">
       <div v-if="assistant.messages.length === 0" class="flex flex-wrap gap-2 py-1">
@@ -88,6 +101,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import MageIcon from "./MageIcon.vue";
 import { useAssistantStore, EXAMPLE_PROMPTS } from "../stores/assistant";
+import { modelProgress } from "@shared/assistant/models";
 
 const assistant = useAssistantStore();
 const scrollEl = ref<HTMLElement | null>(null);

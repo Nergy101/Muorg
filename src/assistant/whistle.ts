@@ -8,10 +8,8 @@
  * cactusEngine.ts.
  */
 
-import { downloadCached, loadEngineScript } from "./cactusEngine";
-
-const MODEL_URL = "https://cactuscompute.com/models/whistle.cact";
-const MODEL_CACHE = "muorg-whistle-model";
+import { loadEngineScript } from "./cactusEngine";
+import { ensureModelDownloaded } from "./models";
 
 interface WhistleEngine {
   transcribe(pcm: Float32Array, sampleRate: number): Promise<string>;
@@ -27,7 +25,7 @@ async function loadEngine(): Promise<WhistleEngine> {
   await loadEngineScript();
   const cactus = (window as Window & { Cactus?: CactusGlobal }).Cactus;
   if (!cactus) throw new Error("Cactus engine did not initialize");
-  const modelBytes = await downloadCached(MODEL_URL, MODEL_CACHE);
+  const modelBytes = await ensureModelDownloaded("whistle");
   return (await cactus.load(modelBytes)) as WhistleEngine;
 }
 

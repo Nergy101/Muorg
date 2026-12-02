@@ -8,10 +8,8 @@
  * Labs → Needle setting is enabled.
  */
 
-import { downloadCached, loadEngineScript } from "./cactusEngine";
-
-const MODEL_URL = "https://cactuscompute.com/models/needle3.cact";
-const MODEL_CACHE = "muorg-needle-model";
+import { loadEngineScript } from "./cactusEngine";
+import { ensureModelDownloaded } from "./models";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -69,7 +67,7 @@ async function loadEngine(): Promise<NeedleEngine> {
     throw new Error("Cactus engine did not initialize");
   }
   setStatus("downloading-model");
-  const modelBytes = await downloadCached(MODEL_URL, MODEL_CACHE);
+  const modelBytes = await ensureModelDownloaded("needle");
   const engine = (await cactus.load(modelBytes)) as NeedleEngine;
   setStatus("ready");
   return engine;
