@@ -8,5 +8,8 @@
   <!-- Incoming connections for the local axum streaming server -->
   <key>com.apple.security.network.server</key>
   <true/>
+  <!-- Microphone for Whistle dictation (Labs) -->
+  <key>com.apple.security.device.microphone</key>
+  <true/>
 </dict>
 </plist>
