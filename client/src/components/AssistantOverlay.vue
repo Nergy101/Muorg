@@ -96,10 +96,12 @@
           <button
             v-if="m.openQueue"
             type="button"
-            class="mt-2 rounded-full bg-surface-container px-3 py-1 text-xs text-on-surface ring-1 ring-outline/15 hover:bg-surface-variant"
+            class="mt-2 flex h-8 w-8 items-center justify-center rounded-full bg-surface-container text-on-surface-variant ring-1 ring-outline/15 hover:bg-surface-variant"
+            aria-label="Open queue"
+            title="Open queue"
             @click="navigate({ name: 'queue' })"
           >
-            Open queue
+            <FeatherIcon name="layers" class="h-4 w-4" />
           </button>
           <!-- Track card for "playing track" actions -->
           <div v-if="m.track" class="mt-2 w-40 overflow-hidden rounded-lg bg-surface ring-1 ring-outline/10">

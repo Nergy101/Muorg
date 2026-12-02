@@ -90,10 +90,12 @@
           <button
             v-if="m.openQueue"
             type="button"
-            class="mt-2 rounded-full bg-surface-container px-3 py-1 text-body-sm text-on-surface ring-1 ring-outline/10 lg:hover:opacity-80"
+            class="mt-2 flex h-8 w-8 items-center justify-center rounded-full bg-surface-container text-on-surface-variant ring-1 ring-outline/10 lg:hover:opacity-80"
+            aria-label="Open queue"
+            title="Open queue"
             @click="router.push({ name: 'queue' })"
           >
-            Open queue
+            <MageIcon name="stack" class="h-4 w-4" />
           </button>
           <!-- Track card for "playing track" actions -->
           <div v-if="m.track" class="mt-2 w-40 overflow-hidden rounded-lg bg-surface ring-1 ring-outline/10">

@@ -254,14 +254,12 @@ async function resolveOrderedTracks(): Promise<CatalogTrack[]> {
 
 async function playPlaylist(): Promise<void> {
   const list = await resolveOrderedTracks();
-  if (list.length) void player.playTrack(list[0], list);
+  if (list.length) void player.playPlaylistById(props.playlist.id, list);
 }
 
 async function shufflePlaylist(): Promise<void> {
   const list = await resolveOrderedTracks();
-  if (!list.length) return;
-  if (!player.shuffleEnabled) player.toggleShuffle();
-  void player.playTrack(list[Math.floor(Math.random() * list.length)], list);
+  if (list.length) void player.shufflePlaylistById(props.playlist.id, list);
 }
 
 // ── Drag-and-drop: tracks dropped on the card are added to this playlist,

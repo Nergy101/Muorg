@@ -506,17 +506,12 @@ function toggleViewStyle(): void {
  *  plays through in the order shown (mirrors the Android app, which plays
  *  `sortedTracks`). */
 function playAll(): void {
-  const first = sortedTracks.value[0];
-  if (first) player.playTrack(first, sortedTracks.value);
+  if (sortedTracks.value.length) void player.playPlaylistById(playlistId.value, sortedTracks.value);
 }
 
-/** Header shuffle button: same sorted list as Play, but with shuffle
- *  switched on and a random starting track (desktop parity). */
+/** Header shuffle button: same sorted list as Play, but shuffled. */
 function shufflePlaylist(): void {
-  const list = sortedTracks.value;
-  if (!list.length) return;
-  if (!player.shuffleEnabled) player.toggleShuffle();
-  player.playTrack(list[Math.floor(Math.random() * list.length)], list);
+  if (sortedTracks.value.length) void player.shufflePlaylistById(playlistId.value, sortedTracks.value);
 }
 
 const trackById = computed(() => new Map(lib.tracks.map((t) => [t.id, t])));

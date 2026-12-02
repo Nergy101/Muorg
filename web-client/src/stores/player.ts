@@ -172,6 +172,10 @@ export const usePlayerStore = defineStore("player", () => {
   const userQueue = ref<CatalogTrack[]>([]);
   /** Index of the track currently playing from `userQueue`, or -1. */
   const userQueuePos = ref(-1);
+  /** Playlist whose tracks are the current queue — drives the equalizer
+   *  indicator on that playlist's sidenav row. Cleared when any other
+   *  context (album/track/mix/shuffle-all) becomes the queue. */
+  const playingFromPlaylistId = ref<number | null>(null);
 
   const currentIndex = computed(() => playOrder.value[playOrderPos.value] ?? -1);
   const currentTrack = computed(() => {
@@ -691,6 +695,7 @@ export const usePlayerStore = defineStore("player", () => {
     // queued tracks belonged to the previous context.
     userQueue.value = [];
     userQueuePos.value = -1;
+    playingFromPlaylistId.value = null;
     queue.value = [...newQueue];
     rebuildPlayOrder(newQueue.findIndex((t) => t.id === track.id));
     // A fresh play session replaces the stored position so a reload cannot
@@ -1114,6 +1119,21 @@ export const usePlayerStore = defineStore("player", () => {
     // playTrack clears both synchronously, so seed them afterwards.
     shuffleAllPool = allTracks;
     shuffleAllActive.value = true;
+  }
+
+  /** Plays a playlist as the queue and marks it as the playing source. */
+  async function playPlaylistById(playlistId: number, tracks: CatalogTrack[]): Promise<void> {
+    if (!tracks.length) return;
+    await playTrack(tracks[0], tracks);
+    playingFromPlaylistId.value = playlistId;
+  }
+
+  /** Shuffles a playlist as the queue and marks it as the playing source. */
+  async function shufflePlaylistById(playlistId: number, tracks: CatalogTrack[]): Promise<void> {
+    if (!tracks.length) return;
+    if (!shuffleEnabled.value) toggleShuffle();
+    await playTrack(tracks[Math.floor(Math.random() * tracks.length)], tracks);
+    playingFromPlaylistId.value = playlistId;
   }
 
   // Top up the queue as shuffle-all nears the end of what it queued.
@@ -1651,6 +1671,9 @@ export const usePlayerStore = defineStore("player", () => {
     playOrderPos,
     userQueue,
     userQueuePos,
+    playingFromPlaylistId,
+    playPlaylistById,
+    shufflePlaylistById,
     isPlaying,
     positionSecs,
     durationSecs,

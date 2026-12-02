@@ -9,6 +9,8 @@ import { getServerUrl } from "../../api/client";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import PlaylistIconPicker from "../shared/PlaylistIconPicker.vue";
 import PlaylistIcon from "@shared/components/PlaylistIcon.vue";
+import EqualizerBars from "@shared/components/EqualizerBars.vue";
+import { isPlayingNow } from "../../state/playback";
 import PlaylistDuplicateDialog from "../shared/PlaylistDuplicateDialog.vue";
 import PlaylistExportDialog from "../shared/PlaylistExportDialog.vue";
 import SmartPlaylistModal from "../shared/SmartPlaylistModal.vue";
@@ -592,6 +594,11 @@ const exportingPlaylist = ref<Playlist | null>(null);
               >
                 {{ playlist.name }}
               </span>
+              <EqualizerBars
+                v-if="playingFromPlaylistId === playlist.id"
+                class="h-3.5 w-3.5 shrink-0 text-[#8ab55a]"
+                :paused="!isPlayingNow"
+              />
             </button>
             <button
               type="button"

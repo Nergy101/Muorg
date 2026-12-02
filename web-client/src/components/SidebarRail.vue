@@ -112,6 +112,11 @@
             </span>
             <PlaylistIcon :icon="p.icon" class="h-4 w-4 shrink-0" />
             <span class="min-w-0 flex-1 truncate">{{ p.name }}</span>
+            <EqualizerBars
+              v-if="player.playingFromPlaylistId === p.id"
+              class="h-3 w-3 shrink-0 text-primary"
+              :paused="!player.isPlaying"
+            />
             <MageIcon
               v-if="playlistStore.isPinned(p.id)"
               name="pin"
@@ -237,6 +242,7 @@ import { computed, nextTick, onMounted, ref, watch, watchEffect } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import MageIcon from "./MageIcon.vue";
 import PlaylistIcon from "@shared/components/PlaylistIcon.vue";
+import EqualizerBars from "@shared/components/EqualizerBars.vue";
 import ProfileBadge from "./ProfileBadge.vue";
 import VolumeControl from "./VolumeControl.vue";
 import { sidebarCollapsed as collapsed, collapsedNavTrailing } from "../composables/sidebarCollapsed";
