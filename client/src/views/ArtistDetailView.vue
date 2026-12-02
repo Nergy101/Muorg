@@ -10,6 +10,8 @@ import TrackAlbumArt from "../components/shared/TrackAlbumArt.vue";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import { navigate } from "../state/navigation";
 import TrackContextMenu from "../components/shared/TrackContextMenu.vue";
+import EqualizerBars from "@shared/components/EqualizerBars.vue";
+import { isPlayingNow } from "../state/playback";
 
 const props = defineProps<{ artist: string }>();
 
@@ -280,6 +282,11 @@ function fmtDuration(secs: number): string {
           @contextmenu.prevent="openTrackMenu($event, track)"
         >
           <FeatherIcon name="menu" class="h-4 w-4 shrink-0 text-on-surface-variant/60" />
+          <EqualizerBars
+            v-if="store.currentPlayingTrackId === track.id"
+            class="shrink-0 text-amber-400"
+            :paused="!isPlayingNow"
+          />
           <TrackAlbumArt :path="track.path" size="small" class="!h-9 !w-9 shrink-0 rounded-md" />
           <span class="min-w-0 flex-1">
             <span class="block truncate text-[13.5px]" :class="store.currentPlayingTrackId === track.id ? 'font-semibold text-on-surface' : 'text-on-surface'">

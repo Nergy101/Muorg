@@ -12,6 +12,8 @@ import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import AlbumGridCard from "./AlbumGridCard.vue";
 import ArtistMosaic from "../shared/ArtistMosaic.vue";
 import TrackAlbumArt from "../shared/TrackAlbumArt.vue";
+import EqualizerBars from "@shared/components/EqualizerBars.vue";
+import { isPlayingNow } from "../../state/playback";
 import type { AlbumGridItem } from "./AlbumGridView.vue";
 import { albumIdentityKey } from "@shared/utils/albumIdentity";
 import { albumArtistOf } from "../../composables/useAlbums";
@@ -268,9 +270,15 @@ function playTrackHit(track: CatalogTrack) {
               :key="track.id"
               type="button"
               class="flex w-full items-center gap-2.5 border-b border-outline/10 px-2 py-2 text-left transition-colors last:border-b-0 hover:bg-[color-mix(in_srgb,var(--primary)_9%,transparent)]"
+              :class="{ 'playing-row-outline': track.id === currentPlayingTrackId }"
               @click="playRecent(track)"
               @contextmenu.prevent="openMenu($event, { kind: 'track', track })"
             >
+              <EqualizerBars
+                v-if="track.id === currentPlayingTrackId"
+                class="shrink-0 text-amber-400"
+                :paused="!isPlayingNow"
+              />
               <TrackAlbumArt :path="track.path" size="small" class="!h-9 !w-9 shrink-0 rounded-md" />
               <span class="min-w-0 flex-1">
                 <span class="block truncate text-[13.5px] text-on-surface">{{ track.title ?? "Unknown Title" }}</span>
@@ -470,6 +478,11 @@ function playTrackHit(track: CatalogTrack) {
               :class="{ 'playing-row-outline': track.id === currentPlayingTrackId }"
               @click="playTrackHit(track)"
             >
+              <EqualizerBars
+                v-if="track.id === currentPlayingTrackId"
+                class="shrink-0 text-amber-400"
+                :paused="!isPlayingNow"
+              />
               <TrackAlbumArt :path="track.path" size="small" class="!h-9 !w-9 shrink-0 rounded-md" />
               <span class="min-w-0 flex-1">
                 <span class="block truncate text-[13.5px] text-on-surface">{{ track.title ?? "Unknown Title" }}</span>

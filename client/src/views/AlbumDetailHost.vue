@@ -9,6 +9,8 @@ import { albumArtistOf } from "../composables/useAlbums";
 import { useDominantColor, isColorBland } from "../composables/useDominantColor";
 import { navigate, metadataEditorOpen } from "../state/navigation";
 import TrackContextMenu from "../components/shared/TrackContextMenu.vue";
+import EqualizerBars from "@shared/components/EqualizerBars.vue";
+import { isPlayingNow } from "../state/playback";
 
 const props = defineProps<{ albumKey: string }>();
 
@@ -218,6 +220,11 @@ function closeRowMenu() {
             @click="playTrack(track)"
             @contextmenu.prevent="openRowMenu($event, track)"
           >
+            <EqualizerBars
+              v-if="currentPlayingTrackId === track.id"
+              class="shrink-0 text-amber-400"
+              :paused="!isPlayingNow"
+            />
             <span
               class="w-6 shrink-0 text-right text-xs tabular-nums"
               :class="currentPlayingTrackId === track.id ? 'text-on-primary-container' : 'text-on-surface-variant'"

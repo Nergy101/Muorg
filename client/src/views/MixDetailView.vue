@@ -3,6 +3,8 @@ import { computed } from "vue";
 import { storeToRefs } from "pinia";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import TrackAlbumArt from "../components/shared/TrackAlbumArt.vue";
+import EqualizerBars from "@shared/components/EqualizerBars.vue";
+import { isPlayingNow } from "../state/playback";
 import { useCatalogStore } from "../stores/catalog";
 import { activeMix } from "../state/navigation";
 import type { CatalogTrack } from "../types";
@@ -74,6 +76,11 @@ function fmtDur(secs: number): string {
         @click="playTrack(track)"
       >
         <span class="w-6 shrink-0 text-right text-xs tabular-nums text-on-surface-variant">{{ i + 1 }}</span>
+        <EqualizerBars
+          v-if="currentPlayingTrackId === track.id"
+          class="shrink-0 text-amber-400"
+          :paused="!isPlayingNow"
+        />
         <TrackAlbumArt :path="track.path" size="small" class="!h-9 !w-9 shrink-0 rounded-md" />
         <span class="min-w-0 flex-1">
           <span class="block truncate text-[13.5px]" :class="currentPlayingTrackId === track.id ? 'font-semibold text-on-surface' : 'text-on-surface'">

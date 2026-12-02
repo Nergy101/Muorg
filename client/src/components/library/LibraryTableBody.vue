@@ -1382,6 +1382,14 @@ defineExpose({ scrollToTrackId, expandAllGroups, collapseAllGroups, openContextM
 </template>
 
 <style scoped>
+/* border-collapse: collapse (Tailwind preflight default) makes border-radius on
+   rows a no-op; separate + zero spacing keeps the layout identical but lets the
+   playing row's rounded outline render. */
+.table-scroll-container table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
 .virtual-spacer-row td {
   padding: 0 !important;
   border: none !important;

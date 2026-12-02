@@ -9,6 +9,8 @@ import { usePlaylistStore } from "../stores/playlists";
 import { useCatalogStore } from "../stores/catalog";
 import * as playlistApi from "../api/playlists";
 import TrackContextMenu from "../components/shared/TrackContextMenu.vue";
+import EqualizerBars from "@shared/components/EqualizerBars.vue";
+import { isPlayingNow } from "../state/playback";
 import type { CatalogTrack } from "../types";
 
 const props = defineProps<{ id: number }>();
@@ -116,6 +118,11 @@ async function menuRemove() {
         @contextmenu.prevent="openMenu($event, track)"
       >
         <FeatherIcon name="menu" class="h-4 w-4 shrink-0 text-on-surface-variant/60" />
+        <EqualizerBars
+          v-if="currentPlayingTrackId === track.id"
+          class="shrink-0 text-amber-400"
+          :paused="!isPlayingNow"
+        />
         <TrackAlbumArt :path="track.path" size="small" class="!h-9 !w-9 shrink-0 rounded-md" />
         <span class="min-w-0 flex-1">
           <span class="block truncate text-[13.5px]" :class="currentPlayingTrackId === track.id ? 'font-semibold text-on-surface' : 'text-on-surface'">
