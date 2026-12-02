@@ -166,7 +166,12 @@ export const useAssistantStore = defineStore("assistant", {
           this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });
           break;
         case "ambiguous":
-          this.messages.push({ role: "assistant", text: action.reply, candidates: action.candidates });
+          this.messages.push({
+            role: "assistant",
+            text: action.reply,
+            candidates: action.candidates,
+            album: action.album ? this.albumItem(action.album.name, action.album.tracks) : undefined,
+          });
           break;
         case "no_match":
           this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });

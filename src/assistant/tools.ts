@@ -184,6 +184,15 @@ function sortAlbum(tracks: CatalogTrack[]): CatalogTrack[] {
   );
 }
 
+/** A match is confident when it clears the threshold AND either is an exact
+ *  1:1 hit that no other candidate ties with, or beats the runner-up by the
+ *  margin. */
+export function isConfident(top: { score: number } | undefined, second: { score: number } | undefined): boolean {
+  if (!top || top.score < CONFIDENCE_THRESHOLD) return false;
+  if (top.score === 1) return !second || second.score < 1;
+  return !second || top.score - second.score >= CONFIDENCE_MARGIN;
+}
+
 export type ResolvedAction =
   | { kind: "play_track"; track: CatalogTrack; queue: CatalogTrack[]; reply: string }
   | { kind: "play_album"; album: string; queue: CatalogTrack[]; reply: string }
@@ -191,7 +200,7 @@ export type ResolvedAction =
   | { kind: "shuffle_all"; queue: CatalogTrack[]; reply: string }
   | { kind: "shuffle_album"; album: string; queue: CatalogTrack[]; reply: string }
   | { kind: "shuffle_artist"; artist: string; queue: CatalogTrack[]; reply: string }
-  | { kind: "ambiguous"; candidates: CatalogTrack[]; reply: string }
+  | { kind: "ambiguous"; candidates: CatalogTrack[]; reply: string; album?: { name: string; tracks: CatalogTrack[] } }
   | { kind: "no_match"; reply: string };
 
 /** Turns a model tool call into a concrete, confidence-checked action. */
@@ -205,7 +214,7 @@ export function resolveToolCall(call: AssistantToolCall, tracks: CatalogTrack[])
       const top = ranked[0];
       const second = ranked[1];
       if (!top) return { kind: "no_match", reply: `I couldn't find “${title}” in your library.` };
-      if (top.score >= CONFIDENCE_THRESHOLD && (!second || top.score - second.score >= CONFIDENCE_MARGIN)) {
+      if (isConfident(top, second)) {
         const queue = ranked.slice(0, 5).map((s) => s.track);
         return {
           kind: "play_track",
@@ -229,12 +238,12 @@ export function resolveToolCall(call: AssistantToolCall, tracks: CatalogTrack[])
       const verb = call.name === "shuffle_album" ? "Shuffling" : "Playing";
       const second = ranked[1];
       if (!top) return { kind: "no_match", reply: `I couldn't find an album called “${name}”.` };
-      if (top.score >= CONFIDENCE_THRESHOLD && (!second || top.score - second.score >= CONFIDENCE_MARGIN)) {
+      if (isConfident(top, second)) {
         return call.name === "shuffle_album"
           ? { kind: "shuffle_album", album: top.name, queue: top.tracks, reply: `${verb} the album “${top.name}”.` }
           : { kind: "play_album", album: top.name, queue: top.tracks, reply: `${verb} the album “${top.name}”.` };
       }
-      return { kind: "ambiguous", candidates: top.tracks.slice(0, 5), reply: `Did you mean the album “${top.name}”?` };
+      return { kind: "ambiguous", candidates: top.tracks.slice(0, 5), reply: `Did you mean the album “${top.name}”?`, album: { name: top.name, tracks: top.tracks } };
     }
     case "play_artist":
     case "shuffle_artist": {
@@ -243,7 +252,7 @@ export function resolveToolCall(call: AssistantToolCall, tracks: CatalogTrack[])
       const top = ranked[0];
       const verb = call.name === "shuffle_artist" ? "Shuffling" : "Playing";
       if (!top) return { kind: "no_match", reply: `I couldn't find an artist called “${name}”.` };
-      if (top.score >= CONFIDENCE_THRESHOLD) {
+      if (isConfident(top, ranked[1])) {
         return call.name === "shuffle_artist"
           ? { kind: "shuffle_artist", artist: top.name, queue: top.tracks, reply: `${verb} ${top.name}.` }
           : { kind: "play_artist", artist: top.name, queue: top.tracks, reply: `${verb} ${top.name}.` };

@@ -100,10 +100,12 @@
               v-for="c in m.candidates"
               :key="c.id"
               type="button"
-              class="rounded-lg bg-surface px-2 py-1 text-left text-xs text-on-surface hover:bg-surface-variant"
+              class="flex w-full items-center gap-2 rounded-lg bg-surface px-2 py-1 text-left hover:bg-surface-variant"
               @click="void assistant.playCandidate(c)"
             >
-              {{ c.title }}<span v-if="c.artist"> — {{ c.artist }}</span>
+              <span class="min-w-0 flex-1 truncate text-xs text-on-surface">
+                {{ c.title }}<span v-if="c.artist" class="text-on-surface-variant"> — {{ c.artist }}</span>
+              </span>
             </button>
           </div>
         </div>

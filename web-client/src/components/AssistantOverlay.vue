@@ -94,10 +94,18 @@
               v-for="c in m.candidates"
               :key="c.id"
               type="button"
-              class="rounded-lg bg-surface px-2 py-1 text-left text-body-sm text-on-surface lg:hover:opacity-80"
+              class="flex w-full items-center gap-2 rounded-lg bg-surface px-2 py-1 text-left lg:hover:opacity-80"
               @click="void assistant.playCandidate(c)"
             >
-              {{ c.title }}<span v-if="c.artist"> — {{ c.artist }}</span>
+              <img
+                v-if="c.has_cover && coverUrl(c.id)"
+                :src="coverUrl(c.id)"
+                alt=""
+                class="h-8 w-8 shrink-0 rounded object-cover"
+              />
+              <span class="min-w-0 flex-1 truncate text-body-sm text-on-surface">
+                {{ c.title }}<span v-if="c.artist" class="text-on-surface-variant"> — {{ c.artist }}</span>
+              </span>
             </button>
           </div>
         </div>
@@ -138,6 +146,7 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import MageIcon from "./MageIcon.vue";
 import AlbumCard from "./AlbumCard.vue";
 import { useAssistantStore, EXAMPLE_PROMPTS } from "../stores/assistant";
+import { useLibraryStore } from "../stores/library";
 import { modelProgress } from "@shared/assistant/models";
 import { showToast } from "../composables/useToast";
 
@@ -151,7 +160,13 @@ async function copyError(text: string): Promise<void> {
 }
 
 const assistant = useAssistantStore();
+const lib = useLibraryStore();
 const scrollEl = ref<HTMLElement | null>(null);
+
+/** Blob-URL cover for a candidate track, if cached/available. */
+function coverUrl(trackId: number): string | undefined {
+  return lib.coverCache.get(trackId);
+}
 
 // --- Draggable + collapsible window -----------------------------------------
 
