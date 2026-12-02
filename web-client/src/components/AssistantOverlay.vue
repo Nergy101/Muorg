@@ -75,14 +75,14 @@
           class="max-w-[85%] rounded-2xl px-3 py-1.5 text-body-md"
           :class="m.role === 'user' ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface'"
         >
-          <p class="whitespace-pre-wrap">
-            <span v-if="m.action" class="mr-1 inline-flex items-center gap-1 font-semibold text-green-600 dark:text-green-400">
-              <MageIcon name="check-circle-fill" class="h-3.5 w-3.5" />Did:
-            </span>{{ m.text }}
-          </p>
-          <p v-if="m.confidence != null" class="pt-0.5 text-body-sm text-on-surface-variant">
-            confidence {{ Math.round(m.confidence * 100) }}%
-          </p>
+          <p class="whitespace-pre-wrap">{{ m.text }}</p>
+          <span v-if="m.confidence != null || m.action" class="group relative mt-0.5 inline-flex">
+            <MageIcon name="information-circle" class="h-3.5 w-3.5 text-on-surface-variant" />
+            <span
+              class="pointer-events-none absolute left-0 top-full z-10 mt-1 hidden w-52 whitespace-pre-line rounded-lg bg-surface px-2 py-1.5 text-body-sm text-on-surface shadow-lg ring-1 ring-outline/10 group-hover:block"
+              role="tooltip"
+            >{{ metaTip(m) }}</span>
+          </span>
           <!-- Album card for "playing album" actions (obeys appearance settings) -->
           <div v-if="m.album" class="mt-2 w-40">
             <AlbumCard :item="m.album" mode="grid" />
@@ -141,6 +141,15 @@
               {{ pl.name }}
             </button>
           </div>
+          <div v-if="m.albumOptions?.length" class="mt-1 grid grid-cols-2 gap-1.5">
+            <AlbumCard
+              v-for="a in m.albumOptions"
+              :key="a.key"
+              :item="a"
+              mode="grid"
+              @open="void assistant.playAlbumOption(a)"
+            />
+          </div>
           <div v-if="m.candidates?.length" class="mt-1 grid grid-cols-2 gap-1.5">
             <button
               v-for="c in m.candidates"
@@ -181,6 +190,17 @@
         @keyup.enter="void assistant.send(assistant.input)"
       />
       <button
+        v-if="whistleEnabled"
+        type="button"
+        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-container text-on-surface-variant ring-1 ring-outline/10 lg:hover:opacity-80"
+        :class="{ 'text-primary ring-primary': dictation.recording.value }"
+        :aria-label="dictation.recording.value ? 'Stop dictation' : 'Dictation'"
+        :title="dictation.recording.value ? 'Listening — tap to stop' : 'Dictation'"
+        @click="void dictation.toggle()"
+      >
+        <MageIcon name="microphone" class="h-4 w-4" />
+      </button>
+      <button
         type="button"
         class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary disabled:opacity-40"
         aria-label="Send"
@@ -198,11 +218,13 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import MageIcon from "./MageIcon.vue";
 import AlbumCard from "./AlbumCard.vue";
-import { useAssistantStore, EXAMPLE_PROMPTS } from "../stores/assistant";
+import { useAssistantStore, EXAMPLE_PROMPTS, type AssistantMessage } from "../stores/assistant";
 import { useLibraryStore } from "../stores/library";
+import { useSettingsStore } from "../stores/settings";
 import { useRouter } from "vue-router";
 import { modelProgress, modelStatus } from "@shared/assistant/models";
-import { showToast } from "../composables/useToast";
+import { useDictation } from "@shared/composables/useDictation";
+import { showToast, showWarning } from "../composables/useToast";
 
 async function copyError(text: string): Promise<void> {
   try {
@@ -215,12 +237,32 @@ async function copyError(text: string): Promise<void> {
 
 const assistant = useAssistantStore();
 const lib = useLibraryStore();
+const settings = useSettingsStore();
 const router = useRouter();
 const scrollEl = ref<HTMLElement | null>(null);
+
+/** Labs → "Enable AI features" + Whistle: mic button in the chat input. */
+const whistleEnabled = computed(() => settings.labsAiEnabled && settings.labsWhistleEnabled);
+
+/** Dictation appends the transcript to the chat input. */
+const dictation = useDictation(
+  (text) => {
+    assistant.input = assistant.input ? `${assistant.input} ${text}` : text;
+  },
+  { toast: showToast, warn: showWarning },
+);
 
 /** Blob-URL cover for a candidate track, if cached/available. */
 function coverUrl(trackId: number): string | undefined {
   return lib.coverCache.get(trackId);
+}
+
+/** Hover tooltip for the info icon: confidence and any taken action. */
+function metaTip(m: AssistantMessage): string {
+  const parts: string[] = [];
+  if (m.confidence != null) parts.push(`Confidence ${Math.round(m.confidence * 100)}%`);
+  if (m.action) parts.push(`Took action: ${m.text}`);
+  return parts.join("\n");
 }
 
 // --- Draggable + collapsible window -----------------------------------------
@@ -297,5 +339,17 @@ watch(
     await nextTick();
     if (scrollEl.value) scrollEl.value.scrollTop = scrollEl.value.scrollHeight;
   },
+);
+
+// Fetch cover art for every track shown in the chat (cards + 2x2 grid).
+watch(
+  () => assistant.messages,
+  (msgs) => {
+    for (const m of msgs) {
+      if (m.track) lib.requestCover(m.track.id);
+      for (const c of m.candidates ?? []) lib.requestCover(c.id);
+    }
+  },
+  { deep: true, immediate: true },
 );
 </script>

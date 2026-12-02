@@ -29,6 +29,8 @@ export interface AssistantMessage {
   confidence?: number;
   /** Album card to show for a "playing album" action. */
   album?: AlbumGridItem;
+  /** Matching albums shown as cards in a "did you mean…" reply. */
+  albumOptions?: AlbumGridItem[];
   /** Genre choices for a "did you mean…" genre reply. */
   genreOptions?: string[];
   /** Playlist choices for a "did you mean…" playlist reply. */
@@ -139,9 +141,11 @@ export const useAssistantStore = defineStore("assistant", {
           // genre, then fall back to a combined did-you-mean grid.
           let handled = false;
           const pageQuery = trimmed.replace(/^(open|go to|show)\s+/i, "");
+          const albumQuery = trimmed.replace(/^(play|shuffle)\s+(the\s+)?(album\s+)?/i, "");
           for (const c of [
             { name: "open", arguments: { name: trimmed, kind: "playlist" } },
             { name: "play_genre", arguments: { name: trimmed } },
+            { name: "play_album", arguments: { name: albumQuery } },
             { name: "open", arguments: { name: pageQuery, kind: "page" } },
           ]) {
             const a = resolveToolCall(c, ctx);
@@ -158,6 +162,7 @@ export const useAssistantStore = defineStore("assistant", {
                 role: "assistant",
                 text: "Did you mean one of these?",
                 candidates: sugg.tracks,
+                albumOptions: sugg.albums.map((a) => this.albumItem(a.name, a.tracks)),
                 genreOptions: sugg.genres,
                 playlistOptions: sugg.playlists,
                 confidence: result.confidence,
@@ -304,6 +309,14 @@ export const useAssistantStore = defineStore("assistant", {
         text: `Playing “${track.title}”${track.artist ? ` by ${track.artist}` : ""}.`,
         action: true,
       });
+    },
+    /** Plays an album tapped from an album card in a "did you mean" reply. */
+    async playAlbumOption(album: AlbumGridItem) {
+      const action = resolveToolCall(
+        { name: "play_album", arguments: { name: album.album } },
+        { tracks: useCatalogStore().tracks },
+      );
+      await this.execute(action);
     },
   },
 });

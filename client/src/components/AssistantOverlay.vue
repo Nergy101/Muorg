@@ -81,14 +81,14 @@
           class="max-w-[85%] rounded-2xl px-3 py-1.5 text-sm"
           :class="m.role === 'user' ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface'"
         >
-          <p class="whitespace-pre-wrap">
-            <span v-if="m.action" class="mr-1 inline-flex items-center gap-1 font-semibold text-green-600 dark:text-green-400">
-              <FeatherIcon name="check-circle" class="h-3.5 w-3.5" />Did:
-            </span>{{ m.text }}
-          </p>
-          <p v-if="m.confidence != null" class="pt-0.5 text-xs text-on-surface-variant">
-            confidence {{ Math.round(m.confidence * 100) }}%
-          </p>
+          <p class="whitespace-pre-wrap">{{ m.text }}</p>
+          <span v-if="m.confidence != null || m.action" class="group relative mt-0.5 inline-flex">
+            <FeatherIcon name="info" class="h-3.5 w-3.5 text-on-surface-variant" />
+            <span
+              class="pointer-events-none absolute left-0 top-full z-10 mt-1 hidden w-52 whitespace-pre-line rounded-lg bg-surface px-2 py-1.5 text-xs text-on-surface shadow-lg ring-1 ring-outline/15 group-hover:block"
+              role="tooltip"
+            >{{ metaTip(m) }}</span>
+          </span>
           <!-- Album card for "playing album" actions (obeys appearance settings) -->
           <div v-if="m.album" class="mt-2 w-40">
             <AlbumGridCard :album="m.album" />
@@ -102,9 +102,17 @@
             Open queue
           </button>
           <!-- Track card for "playing track" actions -->
-          <div v-if="m.track" class="mt-2 w-40 rounded-lg bg-surface px-2 py-1.5 ring-1 ring-outline/10">
-            <span class="block truncate text-xs text-on-surface">{{ m.track.title }}</span>
-            <span v-if="m.track.artist" class="block truncate text-xs text-on-surface-variant">{{ m.track.artist }}</span>
+          <div v-if="m.track" class="mt-2 w-40 overflow-hidden rounded-lg bg-surface ring-1 ring-outline/10">
+            <img
+              v-if="m.track.has_cover && trackCover(m.track)"
+              :src="trackCover(m.track)"
+              alt=""
+              class="aspect-square w-full object-cover"
+            />
+            <div v-else class="aspect-square w-full bg-surface-variant" />
+            <div class="truncate px-1.5 py-1 text-xs text-on-surface">
+              {{ m.track.title }}<span v-if="m.track.artist" class="block truncate text-xs text-on-surface-variant">{{ m.track.artist }}</span>
+            </div>
           </div>
           <button
             v-if="m.error"
@@ -139,16 +147,32 @@
               {{ pl.name }}
             </button>
           </div>
+          <div v-if="m.albumOptions?.length" class="mt-1 grid grid-cols-2 gap-1.5">
+            <AlbumGridCard
+              v-for="a in m.albumOptions"
+              :key="a.key"
+              :album="a"
+              @open-album="void assistant.playAlbumOption(a)"
+            />
+          </div>
           <div v-if="m.candidates?.length" class="mt-1 grid grid-cols-2 gap-1.5">
             <button
               v-for="c in m.candidates"
               :key="c.id"
               type="button"
-              class="rounded-lg bg-surface px-2 py-1.5 text-left ring-1 ring-outline/10 hover:bg-surface-variant"
+              class="overflow-hidden rounded-lg bg-surface text-left ring-1 ring-outline/10 hover:bg-surface-variant"
               @click="void assistant.playCandidate(c)"
             >
-              <span class="block truncate text-xs text-on-surface">{{ c.title }}</span>
-              <span v-if="c.artist" class="block truncate text-xs text-on-surface-variant">{{ c.artist }}</span>
+              <img
+                v-if="c.has_cover && trackCover(c)"
+                :src="trackCover(c)"
+                alt=""
+                class="aspect-square w-full object-cover"
+              />
+              <div v-else class="aspect-square w-full bg-surface-variant" />
+              <div class="truncate px-1.5 py-1 text-xs text-on-surface">
+                {{ c.title }}<span v-if="c.artist" class="block truncate text-xs text-on-surface-variant">{{ c.artist }}</span>
+              </div>
             </button>
           </div>
         </div>
@@ -170,6 +194,17 @@
         class="min-w-0 flex-1 rounded-full bg-surface-container px-3 py-2 text-sm text-on-surface outline-none placeholder:text-on-surface-variant"
         @keyup.enter="void assistant.send(assistant.input)"
       />
+      <button
+        v-if="whistleEnabled"
+        type="button"
+        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-container text-on-surface-variant ring-1 ring-outline/15 hover:bg-surface-variant"
+        :class="{ 'text-primary ring-primary': dictation.recording.value }"
+        :aria-label="dictation.recording.value ? 'Stop dictation' : 'Dictation'"
+        :title="dictation.recording.value ? 'Listening — tap to stop' : 'Dictation'"
+        @click="void dictation.toggle()"
+      >
+        <FeatherIcon name="microphone" class="h-4 w-4" />
+      </button>
       <button
         type="button"
         class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary disabled:opacity-40"
@@ -232,8 +267,12 @@ function onHeaderPointerDown(e: PointerEvent): void {
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp, { once: true });
 }
-import { useAssistantStore, EXAMPLE_PROMPTS } from "../stores/assistant";
+import { useAssistantStore, EXAMPLE_PROMPTS, type AssistantMessage } from "../stores/assistant";
+import { useSettingsStore } from "../stores/settings";
+import { useCatalogStore } from "../stores/catalog";
+import type { CatalogTrack } from "@shared/api";
 import { modelProgress, modelStatus } from "@shared/assistant/models";
+import { useDictation } from "@shared/composables/useDictation";
 import { showToast } from "../state/toast";
 
 async function copyError(text: string): Promise<void> {
@@ -246,7 +285,33 @@ async function copyError(text: string): Promise<void> {
 }
 
 const assistant = useAssistantStore();
+const settings = useSettingsStore();
+const catalog = useCatalogStore();
 const scrollEl = ref<HTMLElement | null>(null);
+
+/** Labs → "Enable AI features" + Whistle: mic button in the chat input. */
+const whistleEnabled = computed(() => settings.labsAiEnabled && settings.labsWhistleEnabled);
+
+/** Dictation appends the transcript to the chat input. */
+const dictation = useDictation(
+  (text) => {
+    assistant.input = assistant.input ? `${assistant.input} ${text}` : text;
+  },
+  { toast: showToast, warn: (m) => showToast(m, 6000) },
+);
+
+/** Data-URL cover for a track shown in the chat, if fetched. */
+function trackCover(t: CatalogTrack): string | undefined {
+  return t.path ? catalog.getCoverDataUrl(t.path) ?? undefined : undefined;
+}
+
+/** Hover tooltip for the info icon: confidence and any taken action. */
+function metaTip(m: AssistantMessage): string {
+  const parts: string[] = [];
+  if (m.confidence != null) parts.push(`Confidence ${Math.round(m.confidence * 100)}%`);
+  if (m.action) parts.push(`Took action: ${m.text}`);
+  return parts.join("\n");
+}
 
 const statusLabel = computed(() => {
   switch (assistant.status) {
@@ -279,5 +344,17 @@ watch(
     await nextTick();
     if (scrollEl.value) scrollEl.value.scrollTop = scrollEl.value.scrollHeight;
   },
+);
+
+// Fetch cover art for every track shown in the chat (cards + 2x2 grid).
+watch(
+  () => assistant.messages,
+  (msgs) => {
+    for (const m of msgs) {
+      if (m.track?.path) catalog.fetchCover(m.track.path);
+      for (const c of m.candidates ?? []) if (c.path) catalog.fetchCover(c.path);
+    }
+  },
+  { deep: true, immediate: true },
 );
 </script>

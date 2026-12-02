@@ -22,6 +22,8 @@ export interface AssistantMessage {
   confidence?: number;
   /** Album card to show for a "playing album" action. */
   album?: AlbumGridItem;
+  /** Matching albums shown as cards in a "did you mean…" reply. */
+  albumOptions?: AlbumGridItem[];
   /** Genre choices for a "did you mean…" genre reply. */
   genreOptions?: string[];
   /** Playlist choices for a "did you mean…" playlist reply. */
@@ -130,9 +132,11 @@ export const useAssistantStore = defineStore("assistant", () => {
         // did-you-mean grid of tracks / genres / playlists.
         let handled = false;
         const pageQuery = trimmed.replace(/^(open|go to|show)\s+/i, "");
+        const albumQuery = trimmed.replace(/^(play|shuffle)\s+(the\s+)?(album\s+)?/i, "");
         for (const c of [
           { name: "open", arguments: { name: trimmed, kind: "playlist" } },
           { name: "play_genre", arguments: { name: trimmed } },
+          { name: "play_album", arguments: { name: albumQuery } },
           { name: "open", arguments: { name: pageQuery, kind: "page" } },
         ]) {
           const a = resolveToolCall(c, ctx);
@@ -149,6 +153,7 @@ export const useAssistantStore = defineStore("assistant", () => {
               role: "assistant",
               text: "Did you mean one of these?",
               candidates: sugg.tracks,
+              albumOptions: sugg.albums.map((a) => albumItem(a.name, a.tracks)),
               genreOptions: sugg.genres,
               playlistOptions: sugg.playlists,
               confidence: result.confidence,
@@ -275,9 +280,18 @@ export const useAssistantStore = defineStore("assistant", () => {
     });
   }
 
+  /** Plays an album tapped from an album card in a "did you mean" reply. */
+  async function playAlbumOption(album: AlbumGridItem): Promise<void> {
+    const action = resolveToolCall(
+      { name: "play_album", arguments: { name: album.album } },
+      { tracks: useLibraryStore().tracks },
+    );
+    await execute(action);
+  }
+
   function useExample(prompt: string): void {
     input.value = prompt;
   }
 
-  return { enabled, open, messages, status, thinking, input, toggle, close, clear, send, playCandidate, playGenre, openPlaylist, useExample };
+  return { enabled, open, messages, status, thinking, input, toggle, close, clear, send, playCandidate, playAlbumOption, playGenre, openPlaylist, useExample };
 });

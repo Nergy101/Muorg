@@ -405,19 +405,30 @@ export function resolveToolCall(call: AssistantToolCall, ctx: { tracks: CatalogT
 }
 
 /** Combined "did you mean" suggestions for a free-text query: top tracks,
- *  genres and playlists, used when no tool action applies. */
+ *  albums, genres and playlists, used when no tool action applies. */
 export function buildSuggestions(
   query: string,
   ctx: { tracks: CatalogTrack[]; playlists?: { id: number; name: string }[] },
-): { tracks: CatalogTrack[]; genres: string[]; playlists: { id: number; name: string }[] } {
+): {
+  tracks: CatalogTrack[];
+  albums: { name: string; tracks: CatalogTrack[] }[];
+  genres: string[];
+  playlists: { id: number; name: string }[];
+} {
   return {
     tracks: matchTracks(query, undefined, ctx.tracks).slice(0, 4).map((s) => s.track),
+    albums: matchAlbums(query, ctx.tracks).slice(0, 4).map((a) => ({ name: a.name, tracks: a.tracks })),
     genres: matchGenres(query, ctx.tracks).slice(0, 5).map((g) => g.name),
     playlists: matchPlaylists(query, ctx.playlists ?? []).slice(0, 5).map((p) => ({ id: p.id, name: p.name })),
   };
 }
 
 /** True when any suggestion group is non-empty. */
-export function hasSuggestions(s: { tracks: CatalogTrack[]; genres: string[]; playlists: { id: number; name: string }[] }): boolean {
-  return s.tracks.length > 0 || s.genres.length > 0 || s.playlists.length > 0;
+export function hasSuggestions(s: {
+  tracks: CatalogTrack[];
+  albums: { name: string; tracks: CatalogTrack[] }[];
+  genres: string[];
+  playlists: { id: number; name: string }[];
+}): boolean {
+  return s.tracks.length > 0 || s.albums.length > 0 || s.genres.length > 0 || s.playlists.length > 0;
 }

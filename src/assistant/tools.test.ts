@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogTrack } from "../api";
-import { CONFIDENCE_THRESHOLD, matchAlbums, matchTracks, resolveToolCall } from "./tools";
+import { CONFIDENCE_THRESHOLD, buildSuggestions, hasSuggestions, matchAlbums, matchTracks, resolveToolCall } from "./tools";
 
 function track(p: Partial<CatalogTrack> & { id: number }): CatalogTrack {
   return {
@@ -164,5 +164,28 @@ describe("resolveToolCall", () => {
   it("reports no match for unknown titles", () => {
     const action = resolveToolCall({ name: "play_track", arguments: { title: "zzz-no-such-song" } }, { tracks: library });
     expect(action.kind).toBe("no_match");
+  });
+});
+
+describe("buildSuggestions", () => {
+  it("includes matching tracks, albums, genres and playlists", () => {
+    const byTrack = buildSuggestions("Chop Suey", { tracks: library });
+    expect(byTrack.tracks[0]?.id).toBe(7);
+    expect(hasSuggestions(byTrack)).toBe(true);
+    const byAlbum = buildSuggestions("Toxicity", { tracks: library, playlists: [{ id: 9, name: "Toxicity Live" }] });
+    expect(byAlbum.albums[0]?.name).toBe("Toxicity");
+    expect(byAlbum.playlists[0]?.name).toBe("Toxicity Live");
+    expect(hasSuggestions(byAlbum)).toBe(true);
+  });
+
+  it("prioritizes an exact 1:1 album match in the album group", () => {
+    const sugg = buildSuggestions("Dookie", { tracks: library });
+    expect(sugg.albums[0]?.name).toBe("Dookie");
+    expect(sugg.albums[0]?.tracks.map((t) => t.id)).toEqual([8]);
+  });
+
+  it("reports no suggestions when nothing matches", () => {
+    const sugg = buildSuggestions("zzz-no-such-anything", { tracks: library });
+    expect(hasSuggestions(sugg)).toBe(false);
   });
 });
