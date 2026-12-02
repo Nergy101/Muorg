@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogTrack } from "../api";
-import { CONFIDENCE_THRESHOLD, buildSuggestions, hasSuggestions, matchAlbums, matchTracks, resolveToolCall } from "./tools";
+import { CONFIDENCE_THRESHOLD, buildSuggestions, expandToolCalls, hasSuggestions, matchAlbums, matchTracks, pickBestAction, resolveToolCall } from "./tools";
 
 function track(p: Partial<CatalogTrack> & { id: number }): CatalogTrack {
   return {
@@ -187,5 +187,34 @@ describe("buildSuggestions", () => {
   it("reports no suggestions when nothing matches", () => {
     const sugg = buildSuggestions("zzz-no-such-anything", { tracks: library });
     expect(hasSuggestions(sugg)).toBe(false);
+  });
+});
+
+describe("expandToolCalls", () => {
+  it("tries a bare play_track title as artist and album too", () => {
+    const expanded = expandToolCalls([{ name: "play_track", arguments: { title: "Queen" } }]);
+    expect(expanded.map((c) => c.name)).toEqual(["play_track", "play_artist", "play_album"]);
+  });
+
+  it("does not expand when an artist hint is present", () => {
+    const expanded = expandToolCalls([{ name: "play_track", arguments: { title: "Bohemian Rhapsody", artist: "Queen" } }]);
+    expect(expanded).toHaveLength(1);
+  });
+
+  it("makes 'play <artist>' resolve to the artist, not a same-named track", () => {
+    // Library where a track shares the artist's name: both score 1, and the
+    // artist intent must win the tie-break.
+    const lib = [
+      track({ id: 1, title: "Queen", artist: "Some Band", album: "Some Album", album_artist: "Some Band" }),
+      track({ id: 2, title: "Radio Ga Ga", artist: "Queen", album: "The Works", album_artist: "Queen" }),
+      track({ id: 3, title: "We Will Rock You", artist: "Queen", album: "News", album_artist: "Queen" }),
+    ];
+    const best = pickBestAction([{ name: "play_track", arguments: { title: "Queen" } }], { tracks: lib });
+    expect(best?.kind).toBe("play_artist");
+  });
+
+  it("still prefers an exact track title when no artist/album shares it", () => {
+    const best = pickBestAction([{ name: "play_track", arguments: { title: "Chop Suey!" } }], { tracks: library });
+    expect(best?.kind).toBe("play_track");
   });
 });

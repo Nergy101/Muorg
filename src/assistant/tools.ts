@@ -404,6 +404,69 @@ export function resolveToolCall(call: AssistantToolCall, ctx: { tracks: CatalogT
   }
 }
 
+/** Derives extra calls to try when the model only emitted one: a
+ *  `play_track` with a bare title and no artist hint often really means the
+ *  artist or album of that name, so those are tried as well and the best
+ *  catalog match wins. */
+export function expandToolCalls(calls: AssistantToolCall[]): AssistantToolCall[] {
+  const out = [...calls];
+  for (const c of calls) {
+    if (c.name === "play_track" && c.arguments?.artist == null) {
+      const title = String(c.arguments?.title ?? "").trim();
+      if (title) {
+        out.push({ name: "play_artist", arguments: { name: title } });
+        out.push({ name: "play_album", arguments: { name: title } });
+      }
+    }
+  }
+  return out;
+}
+
+/** Tie-break priority between equally-scored actions: playback controls and
+ *  navigation are explicit; artist/album/genre intents beat a bare track
+ *  that happens to share the name. */
+function kindPriority(kind: ResolvedAction["kind"]): number {
+  switch (kind) {
+    case "control":
+      return 5;
+    case "open_page":
+    case "open_playlist":
+      return 4;
+    case "play_artist":
+    case "shuffle_artist":
+    case "play_album":
+    case "shuffle_album":
+    case "shuffle_genre":
+      return 3;
+    case "shuffle_all":
+      return 2;
+    case "play_track":
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+/** Resolves every (expanded) tool call against the catalog and picks the best
+ *  action: highest match score wins; on a tie the kind priority decides. */
+export function pickBestAction(
+  calls: AssistantToolCall[],
+  ctx: { tracks: CatalogTrack[]; playlists?: { id: number; name: string }[] },
+): ResolvedAction | null {
+  let best: ResolvedAction | null = null;
+  let bestScore = -1;
+  for (const c of expandToolCalls(calls)) {
+    const a = resolveToolCall(c, ctx);
+    if (a.kind === "no_match") continue;
+    const s = "score" in a ? (a.score ?? 0) : 0;
+    if (!best || s > bestScore || (s === bestScore && kindPriority(a.kind) > kindPriority(best.kind))) {
+      best = a;
+      bestScore = s;
+    }
+  }
+  return best;
+}
+
 /** Combined "did you mean" suggestions for a free-text query: top tracks,
  *  albums, genres and playlists, used when no tool action applies. */
 export function buildSuggestions(

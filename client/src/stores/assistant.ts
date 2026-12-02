@@ -14,7 +14,7 @@ import {
   type ChatMessage,
   type EngineStatus,
 } from "@shared/assistant/engine";
-import { ASSISTANT_TOOLS, SYSTEM_PROMPT, albumKey, buildSuggestions, hasSuggestions, resolveToolCall } from "@shared/assistant/tools";
+import { ASSISTANT_TOOLS, SYSTEM_PROMPT, albumKey, buildSuggestions, hasSuggestions, pickBestAction, resolveToolCall } from "@shared/assistant/tools";
 
 export interface AssistantMessage {
   role: "user" | "assistant";
@@ -127,12 +127,9 @@ export const useAssistantStore = defineStore("assistant", {
         // prefer calls that resolve to a real library match, highest score wins.
         const catalog = useCatalogStore();
         const ctx = { tracks: catalog.tracks, playlists: usePlaylistStore().playlists };
-        let best: ReturnType<typeof resolveToolCall> | null = null;
-        for (const c of result.toolCalls) {
-          const a = resolveToolCall(c, ctx);
-          if (a.kind === "no_match") continue;
-          if (!best || scoreOf(a) > scoreOf(best)) best = a;
-        }
+        // Consider every call the model returned (plus derived artist/album
+        // reads of a bare track title) and execute the best catalog match.
+        const best = pickBestAction(result.toolCalls, ctx);
         const confident = result.confidence ?? 1;
         if (best && (scoreOf(best) === 1 || scoreOf(best) >= 0.9 || confident >= 0.5)) {
           await this.execute(best, result.confidence);
@@ -146,6 +143,7 @@ export const useAssistantStore = defineStore("assistant", {
             { name: "open", arguments: { name: trimmed, kind: "playlist" } },
             { name: "play_genre", arguments: { name: trimmed } },
             { name: "play_album", arguments: { name: albumQuery } },
+            { name: "play_artist", arguments: { name: albumQuery } },
             { name: "open", arguments: { name: pageQuery, kind: "page" } },
           ]) {
             const a = resolveToolCall(c, ctx);
