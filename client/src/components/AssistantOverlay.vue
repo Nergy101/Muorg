@@ -19,6 +19,15 @@
       <button
         type="button"
         class="text-on-surface-variant hover:text-on-surface"
+        aria-label="Restart chat (clear messages)"
+        title="Restart chat (clear messages)"
+        @click="assistant.clear()"
+      >
+        <FeatherIcon name="refresh" class="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        class="text-on-surface-variant hover:text-on-surface"
         :aria-label="collapsed ? 'Expand Muork' : 'Collapse Muork'"
         @click="collapsed = !collapsed"
       >

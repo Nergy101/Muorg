@@ -35,6 +35,10 @@ export interface AssistantMessage {
   playlistOptions?: { id: number; name: string }[];
 }
 
+function scoreOf(a: ReturnType<typeof resolveToolCall>): number {
+  return "score" in a ? (a.score ?? 0) : 0;
+}
+
 export const EXAMPLE_PROMPTS = [
   "Play <song title> by <artist>",
   "Play the album <album name>",
@@ -70,6 +74,11 @@ export const useAssistantStore = defineStore("assistant", {
     toggle() {
       if (!this.enabled) return;
       this.open = !this.open;
+    },
+    /** Clears the conversation without closing the window (header restart icon). */
+    clear() {
+      this.messages = [];
+      this.input = "";
     },
     /** Closing the window also clears the conversation — next open starts fresh. */
     close() {
@@ -108,12 +117,19 @@ export const useAssistantStore = defineStore("assistant", {
           ...this.messages.map((m) => ({ role: m.role, content: m.text })),
         ];
         const result = await completeWithNeedle(history, ASSISTANT_TOOLS);
-        const call = result.toolCalls[0];
-        // Only execute when the model is confident — low-confidence calls land
-        // in suppressed_calls and must become a text reply instead.
-        if (call && (result.confidence ?? 1) >= 0.5) {
-          const catalog = useCatalogStore();
-          await this.execute(resolveToolCall(call, { tracks: catalog.tracks, playlists: usePlaylistStore().playlists }), result.confidence);
+        // Consider every call the model returned and execute the best one:
+        // prefer calls that resolve to a real library match, highest score wins.
+        const catalog = useCatalogStore();
+        const ctx = { tracks: catalog.tracks, playlists: usePlaylistStore().playlists };
+        let best: ReturnType<typeof resolveToolCall> | null = null;
+        for (const c of result.toolCalls) {
+          const a = resolveToolCall(c, ctx);
+          if (a.kind === "no_match") continue;
+          if (!best || scoreOf(a) > scoreOf(best)) best = a;
+        }
+        const confident = result.confidence ?? 1;
+        if (best && (scoreOf(best) === 1 || scoreOf(best) >= 0.9 || confident >= 0.5)) {
+          await this.execute(best, result.confidence);
         } else {
           this.messages.push({ role: "assistant", text: result.text.trim() || "I'm not sure how to help with that.", confidence: result.confidence });
         }

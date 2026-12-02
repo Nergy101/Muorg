@@ -272,13 +272,13 @@ export function isConfident(top: { score: number } | undefined, second: { score:
 }
 
 export type ResolvedAction =
-  | { kind: "play_track"; track: CatalogTrack; queue: CatalogTrack[]; reply: string }
-  | { kind: "play_album"; album: string; queue: CatalogTrack[]; reply: string }
-  | { kind: "play_artist"; artist: string; queue: CatalogTrack[]; reply: string }
+  | { kind: "play_track"; score?: number; track: CatalogTrack; queue: CatalogTrack[]; reply: string }
+  | { kind: "play_album"; score?: number; album: string; queue: CatalogTrack[]; reply: string }
+  | { kind: "play_artist"; score?: number; artist: string; queue: CatalogTrack[]; reply: string }
   | { kind: "shuffle_all"; queue: CatalogTrack[]; reply: string }
-  | { kind: "shuffle_album"; album: string; queue: CatalogTrack[]; reply: string }
-  | { kind: "shuffle_artist"; artist: string; queue: CatalogTrack[]; reply: string }
-  | { kind: "shuffle_genre"; genre: string; queue: CatalogTrack[]; reply: string }
+  | { kind: "shuffle_album"; score?: number; album: string; queue: CatalogTrack[]; reply: string }
+  | { kind: "shuffle_artist"; score?: number; artist: string; queue: CatalogTrack[]; reply: string }
+  | { kind: "shuffle_genre"; score?: number; genre: string; queue: CatalogTrack[]; reply: string }
   | { kind: "control"; command: "pause" | "resume" | "stop" | "next" | "previous"; reply: string }
   | { kind: "open_page"; route: string; reply: string }
   | { kind: "open_playlist"; playlistId: number; name: string; reply: string }
@@ -301,6 +301,7 @@ export function resolveToolCall(call: AssistantToolCall, ctx: { tracks: CatalogT
         const queue = ranked.slice(0, 5).map((s) => s.track);
         return {
           kind: "play_track",
+          score: top.score,
           track: top.track,
           queue,
           reply: `Playing “${top.track.title}”${top.track.artist ? ` by ${top.track.artist}` : ""}.`,
@@ -323,8 +324,8 @@ export function resolveToolCall(call: AssistantToolCall, ctx: { tracks: CatalogT
       if (!top) return { kind: "no_match", reply: `I couldn't find an album called “${name}”.` };
       if (isConfident(top, second)) {
         return call.name === "shuffle_album"
-          ? { kind: "shuffle_album", album: top.name, queue: top.tracks, reply: `${verb} the album “${top.name}”.` }
-          : { kind: "play_album", album: top.name, queue: top.tracks, reply: `${verb} the album “${top.name}”.` };
+          ? { kind: "shuffle_album", score: top.score, album: top.name, queue: top.tracks, reply: `${verb} the album “${top.name}”.` }
+          : { kind: "play_album", score: top.score, album: top.name, queue: top.tracks, reply: `${verb} the album “${top.name}”.` };
       }
       return { kind: "ambiguous", candidates: top.tracks.slice(0, 5), reply: `Did you mean the album “${top.name}”?`, album: { name: top.name, tracks: top.tracks } };
     }
@@ -337,8 +338,8 @@ export function resolveToolCall(call: AssistantToolCall, ctx: { tracks: CatalogT
       if (!top) return { kind: "no_match", reply: `I couldn't find an artist called “${name}”.` };
       if (isConfident(top, ranked[1])) {
         return call.name === "shuffle_artist"
-          ? { kind: "shuffle_artist", artist: top.name, queue: top.tracks, reply: `${verb} ${top.name}.` }
-          : { kind: "play_artist", artist: top.name, queue: top.tracks, reply: `${verb} ${top.name}.` };
+          ? { kind: "shuffle_artist", score: top.score, artist: top.name, queue: top.tracks, reply: `${verb} ${top.name}.` }
+          : { kind: "play_artist", score: top.score, artist: top.name, queue: top.tracks, reply: `${verb} ${top.name}.` };
       }
       return { kind: "ambiguous", candidates: top.tracks.slice(0, 5), reply: `Did you mean ${top.name}?` };
     }
@@ -348,7 +349,7 @@ export function resolveToolCall(call: AssistantToolCall, ctx: { tracks: CatalogT
       const top = ranked[0];
       if (!top) return { kind: "no_match", reply: `I couldn't find a genre called “${name}”.` };
       if (isConfident(top, ranked[1])) {
-        return { kind: "shuffle_genre", genre: top.name, queue: top.tracks, reply: `Shuffling ${top.name}.` };
+        return { kind: "shuffle_genre", score: top.score, genre: top.name, queue: top.tracks, reply: `Shuffling ${top.name}.` };
       }
       return {
         kind: "ambiguous",
