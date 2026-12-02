@@ -54,6 +54,17 @@
           :class="m.role === 'user' ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface'"
         >
           <p class="whitespace-pre-wrap">{{ m.text }}</p>
+          <button
+            v-if="m.error"
+            type="button"
+            class="mt-1 flex items-center gap-1 text-body-sm text-on-surface-variant lg:hover:text-on-surface"
+            aria-label="Copy error to clipboard"
+            title="Copy error to clipboard"
+            @click="copyError(m.text)"
+          >
+            <MageIcon name="copy" class="h-3.5 w-3.5" />
+            Copy
+          </button>
           <div v-if="m.candidates?.length" class="mt-1 flex flex-col gap-1">
             <button
               v-for="c in m.candidates"
@@ -102,6 +113,16 @@ import { computed, nextTick, ref, watch } from "vue";
 import MageIcon from "./MageIcon.vue";
 import { useAssistantStore, EXAMPLE_PROMPTS } from "../stores/assistant";
 import { modelProgress } from "@shared/assistant/models";
+import { showToast } from "../composables/useToast";
+
+async function copyError(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast("Error copied to clipboard");
+  } catch {
+    showToast("Could not copy — clipboard unavailable", 4000);
+  }
+}
 
 const assistant = useAssistantStore();
 const scrollEl = ref<HTMLElement | null>(null);

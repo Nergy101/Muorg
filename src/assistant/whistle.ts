@@ -57,8 +57,9 @@ function makeEngine(mod: CactusModule): WhistleEngine {
 async function loadEngine(): Promise<WhistleEngine> {
   const mod = await createCactusEngine();
   const modelBytes = await ensureModelDownloaded("whistle");
-  const load = mod.cwrap("cactus_load", "number", ["array", "number"]) as (bytes: Uint8Array, n: number) => number;
-  const handle = load(new Uint8Array(modelBytes), modelBytes.byteLength);
+  const load = mod.cwrap("cactus_load", "number", ["array", "number"]) as (bytes: Uint8Array, n: bigint) => number;
+  // cactus_load takes unsigned long long — emscripten wants a BigInt here.
+  const handle = load(new Uint8Array(modelBytes), BigInt(modelBytes.byteLength));
   if (handle < 0) throw new Error("cactus_load failed (invalid model file?)");
   return makeEngine(mod);
 }

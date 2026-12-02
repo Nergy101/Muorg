@@ -15,6 +15,8 @@ export interface AssistantMessage {
   text: string;
   /** Disambiguation candidates the user can tap to play directly. */
   candidates?: CatalogTrack[];
+  /** True for error replies — the UI offers a copy-to-clipboard button. */
+  error?: boolean;
 }
 
 export const EXAMPLE_PROMPTS = [
@@ -83,6 +85,7 @@ export const useAssistantStore = defineStore("assistant", {
         this.messages.push({
           role: "assistant",
           text: `Something went wrong: ${err instanceof Error ? err.message : String(err)}`,
+          error: true,
         });
       } finally {
         this.thinking = false;
