@@ -30,18 +30,9 @@
       <div class="min-w-0 flex-1">
         <p class="text-body-lg text-on-surface">{{ model.label }}</p>
         <p class="text-body-sm text-on-surface-variant">{{ model.description }}</p>
-        <!-- Device-side model status -->
-        <p class="pt-1 flex items-center gap-1.5 text-body-sm" :class="statusClass(model.id)">
-          <MageIcon v-if="models.status[model.id] === 'downloaded'" name="check-circle-fill" class="h-4 w-4 text-green-500" />
-          <span v-if="models.status[model.id] === 'downloading'" class="tabular-nums">
-            Downloading… {{ Math.round(models.progress[model.id] * 100) }}%
-          </span>
-          <span v-else-if="models.status[model.id] === 'downloaded'">Downloaded</span>
-          <span v-else-if="models.status[model.id] === 'removed'">Removed from device</span>
-          <span v-else>Not downloaded ({{ model.size }})</span>
-        </p>
-        <div v-if="models.status[model.id] === 'downloading'" class="mt-1 h-1.5 w-full max-w-48 overflow-hidden rounded-full bg-surface-variant">
-          <div class="h-full rounded-full bg-primary transition-[width]" :style="{ width: `${models.progress[model.id] * 100}%` }" />
+        <!-- Device-side model status (shared component) -->
+        <div class="pt-1">
+          <ModelStatusLine :model-id="model.id" />
         </div>
         <!-- Whistle needs mic access for dictation -->
         <div v-if="model.id === 'whistle' && settings.labsAiEnabled && settings.labsWhistleEnabled" class="pt-1 flex items-center gap-2">
@@ -85,6 +76,7 @@
  */
 import { computed, onMounted } from "vue";
 import MageIcon from "../MageIcon.vue";
+import ModelStatusLine from "@shared/components/ModelStatusLine.vue";
 import { useSettingsStore } from "../../stores/settings";
 import { useLabsModels } from "../../composables/useLabsModels";
 import { useMicPermission } from "@shared/composables/useMicPermission";
@@ -144,17 +136,6 @@ const MODEL_ROWS: ModelRow[] = [
     setter: (v) => settings.setLabsWhistleEnabled(v),
   },
 ];
-
-function statusClass(id: LabsModelId): string {
-  switch (models.status[id]) {
-    case "downloaded":
-      return "text-green-600 dark:text-green-400";
-    case "removed":
-      return "text-on-surface-variant";
-    default:
-      return "text-on-surface-variant";
-  }
-}
 
 async function onMasterToggle(): Promise<void> {
   const next = !settings.labsAiEnabled;

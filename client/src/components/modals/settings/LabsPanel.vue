@@ -31,11 +31,11 @@
         Needle
       </label>
       <p class="mt-1 text-xs text-on-surface-variant">
-        An on-device AI assistant (model downloads on first use, ~20–35 MB). Adds
-        an assistant button to the search bar that opens a small chat window —
-        ask it things like “Play &lt;song title&gt; by &lt;artist&gt;” and it starts
-        playing the matching track from your library.
+        An on-device AI assistant. Adds an assistant button to the search bar that
+        opens a small chat window — ask it things like “Play &lt;song title&gt; by
+        &lt;artist&gt;” and it starts playing the matching track from your library.
       </p>
+      <ModelStatusLine model-id="needle" />
     </div>
 
     <div class="mt-4" :class="{ 'opacity-50': !settings.labsAiEnabled }">
@@ -61,6 +61,7 @@
         16.9 MB model downloaded on first use). Adds a Dictation microphone button
         to text inputs so you can speak instead of typing.
       </p>
+      <ModelStatusLine model-id="whistle" />
       <div v-if="settings.labsAiEnabled && settings.labsWhistleEnabled" class="mt-2 flex items-center gap-2">
         <button
           type="button"
@@ -81,18 +82,67 @@
 <script setup lang="ts">
 /**
  * Labs panel: the "Enable AI features" master switch plus the individual
- * on-device models (Needle assistant, Whistle dictation). Mirrors the web
- * client's LabsSettingsSection; the model switches only take effect while
- * the master switch is on (the store clears both when it is turned off).
+ * on-device models (Needle assistant, Whistle dictation) with their
+ * device-side download status — progress bar while downloading, a green
+ * check + "Downloaded" when complete, and the cached model file is deleted
+ * ("Removed from device") when a model or the master switch is turned off.
  */
-import { computed } from "vue";
+import { computed, onMounted } from "vue";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import { useSettingsStore } from "../../../stores/settings";
-import { removeModelFromDevice, type LabsModelId } from "@shared/assistant/models";
+import ModelStatusLine from "@shared/components/ModelStatusLine.vue";
+import {
+  ensureModelDownloaded,
+  refreshModelStates,
+  removeModelFromDevice,
+  type LabsModelId,
+} from "@shared/assistant/models";
 import { useMicPermission } from "@shared/composables/useMicPermission";
 
 const settings = useSettingsStore();
 const mic = useMicPermission();
+
+const removedKey = (id: LabsModelId) => `muorg-labs-removed-${id}`;
+const readRemoved = (id: LabsModelId) => {
+  try {
+    return window.localStorage.getItem(removedKey(id)) === "1";
+  } catch {
+    return false;
+  }
+};
+const writeRemoved = (id: LabsModelId, v: boolean) => {
+  try {
+    window.localStorage.setItem(removedKey(id), v ? "1" : "0");
+  } catch { /* ignore */ }
+};
+
+/** Turning a model on downloads it immediately; off deletes it from the device. */
+async function onModelToggle(id: LabsModelId, on: boolean): Promise<void> {
+  if (id === "needle") settings.setLabsNeedleEnabled(on);
+  else settings.setLabsWhistleEnabled(on);
+  if (!settings.labsAiEnabled) return;
+  if (on) {
+    writeRemoved(id, false);
+    await ensureModelDownloaded(id);
+  } else {
+    await removeModelFromDevice(id);
+    writeRemoved(id, true);
+  }
+}
+
+async function onMasterToggle(on: boolean): Promise<void> {
+  settings.setLabsAiEnabled(on);
+  if (!on) {
+    await removeModelFromDevice("needle");
+    await removeModelFromDevice("whistle");
+    writeRemoved("needle", true);
+    writeRemoved("whistle", true);
+  }
+}
+
+onMounted(() => {
+  void refreshModelStates({ needle: readRemoved("needle"), whistle: readRemoved("whistle") });
+});
 
 const micLabel = computed(() => {
   switch (mic.state.value) {
@@ -110,20 +160,4 @@ const micLabel = computed(() => {
 const micClass = computed(() =>
   mic.state.value === "granted" ? "text-green-600 dark:text-green-400" : "text-on-surface-variant",
 );
-
-/** Turning a model (or the master switch) off deletes its cached model file
- *  from this device. */
-async function onModelToggle(id: LabsModelId, on: boolean): Promise<void> {
-  if (id === "needle") settings.setLabsNeedleEnabled(on);
-  else settings.setLabsWhistleEnabled(on);
-  if (!on) await removeModelFromDevice(id);
-}
-
-async function onMasterToggle(on: boolean): Promise<void> {
-  settings.setLabsAiEnabled(on);
-  if (!on) {
-    await removeModelFromDevice("needle");
-    await removeModelFromDevice("whistle");
-  }
-}
 </script>
