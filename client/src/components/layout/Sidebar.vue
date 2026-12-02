@@ -18,6 +18,21 @@ const store = useCatalogStore();
 const playlistStore = usePlaylistStore();
 const settingsStore = useSettingsStore();
 const { tracks, totalTracks, playingFromPlaylistId } = storeToRefs(store);
+
+/** Playlist ids that should show the playing indicator: the explicitly
+ *  tracked playingFromPlaylistId, plus a fallback — the active playlist
+ *  whose track list matches the current queue and contains the current
+ *  track (covers play paths that don't set the flag). */
+const playingPlaylistIds = computed(() => {
+  if (playingFromPlaylistId.value != null) return new Set([playingFromPlaylistId.value]);
+  const ap = store.activePlaylistId;
+  const ids = store.activePlaylistTrackIds;
+  if (ap == null || !ids?.length) return new Set<number>();
+  const queue = store.queueTrackIds;
+  if (queue.length !== ids.length || !queue.every((id) => ids.includes(id))) return new Set<number>();
+  if (store.currentPlayingTrackId == null || !ids.includes(store.currentPlayingTrackId)) return new Set<number>();
+  return new Set([ap]);
+});
 const { sortedPlaylists } = storeToRefs(playlistStore);
 
 /** Pinned section: pin order (top-down). */
@@ -265,7 +280,7 @@ onMounted(async () => {
                 </span>
                 <span class="min-w-0 flex-1 truncate">{{ pl.name }}</span>
                 <EqualizerBars
-                  v-if="playingFromPlaylistId === pl.id"
+                  v-if="playingPlaylistIds.has(pl.id)"
                   class="shrink-0 text-[#8ab55a]"
                   :paused="!isPlayingNow"
                 />
