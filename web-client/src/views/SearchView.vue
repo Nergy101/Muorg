@@ -42,6 +42,28 @@
         >
           <MageIcon :name="layout === 'grid' ? 'arrowlist' : 'layout-grid'" class="h-4 w-4" />
         </button>
+        <!-- Labs → AI features: Muork assistant + Whistle dictation. -->
+        <button
+          v-if="needleEnabled"
+          type="button"
+          class="shrink-0 text-on-surface-variant lg:hover:text-primary"
+          aria-label="Ask Muork"
+          title="Ask Muork"
+          @click="assistant.toggle()"
+        >
+          <MageIcon name="robot-happy" class="h-4 w-4" />
+        </button>
+        <button
+          v-if="whistleEnabled"
+          type="button"
+          class="shrink-0 text-on-surface-variant lg:hover:text-primary"
+          :class="{ 'text-primary': dictation.recording.value }"
+          :aria-label="dictation.recording.value ? 'Stop dictation' : 'Dictation'"
+          :title="dictation.recording.value ? 'Listening — tap to stop' : 'Dictation'"
+          @click="void dictation.toggle()"
+        >
+          <MageIcon name="microphone" class="h-4 w-4" />
+        </button>
       </div>
     </div>
 
@@ -94,17 +116,41 @@
         >
           <MageIcon :name="layout === 'grid' ? 'arrowlist' : 'layout-grid'" class="h-5 w-5" />
         </button>
+        <button
+          v-if="needleEnabled"
+          type="button"
+          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container hover:text-primary"
+          aria-label="Ask Muork"
+          title="Ask Muork"
+          @click="assistant.toggle()"
+        >
+          <MageIcon name="robot-happy" class="h-5 w-5" />
+        </button>
+        <button
+          v-if="whistleEnabled"
+          type="button"
+          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-surface-container"
+          :class="dictation.recording.value ? 'text-primary' : 'text-on-surface-variant hover:text-primary'"
+          :aria-label="dictation.recording.value ? 'Stop dictation' : 'Dictation'"
+          :title="dictation.recording.value ? 'Listening — tap to stop' : 'Dictation'"
+          @click="void dictation.toggle()"
+        >
+          <MageIcon name="microphone" class="h-5 w-5" />
+        </button>
       </div>
     </Teleport>
   </div>
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import MageIcon from "../components/MageIcon.vue";
 import SearchResultsPanel from "../components/SearchResultsPanel.vue";
 import { useSettingsStore } from "../stores/settings";
+import { useAssistantStore } from "../stores/assistant";
+import { useDictation } from "@shared/composables/useDictation";
+import { showToast, showWarning } from "../composables/useToast";
 import { loadPref, savePref } from "../stores/prefs";
 import { searchFocusSignal } from "../composables/useSearchFocus";
 import { provideVisibleIds } from "../composables/useSelectableList";
@@ -113,7 +159,21 @@ import { sidebarCollapsed as collapsed, collapsedNavTrailing } from "../composab
 
 const route = useRoute();
 const settings = useSettingsStore();
+const assistant = useAssistantStore();
 const isDesktop = useIsDesktop();
+
+/** Labs → "Enable AI features" + Needle: Muork button in the search bar. */
+const needleEnabled = computed(() => settings.labsAiEnabled && settings.labsNeedleEnabled);
+/** Labs → "Enable AI features" + Whistle: dictation mic button in the search bar. */
+const whistleEnabled = computed(() => settings.labsAiEnabled && settings.labsWhistleEnabled);
+
+/** Dictation appends the transcript to the search query. */
+const dictation = useDictation(
+  (text) => {
+    query.value = query.value ? `${query.value} ${text}` : text;
+  },
+  { toast: showToast, warn: showWarning },
+);
 
 // Pre-filled when arriving from the home page's search bar (`/search?q=…`).
 const query = ref(typeof route.query.q === "string" ? route.query.q : "");

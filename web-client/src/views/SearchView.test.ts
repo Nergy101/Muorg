@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createApp, nextTick, reactive } from "vue";
+import { createApp, nextTick, reactive, ref } from "vue";
 import SearchView from "./SearchView.vue";
 import { searchFocusSignal } from "../composables/useSearchFocus";
 import type { CatalogTrack, SearchHistoryEntry } from "../types";
@@ -40,6 +40,12 @@ vi.mock("../stores/player", () => ({
   usePlayerStore: () => ({ currentTrack: null, pendingTrackId: null, playTrack: mocks.playTrack }),
 }));
 vi.mock("../stores/settings", () => ({ useSettingsStore: () => reactive(mocks.settings) }));
+vi.mock("../stores/assistant", () => ({
+  useAssistantStore: () => ({ open: false, toggle: vi.fn() }),
+}));
+vi.mock("@shared/composables/useDictation", () => ({
+  useDictation: () => ({ recording: ref(false), busy: ref(false), toggle: vi.fn() }),
+}));
 vi.mock("../stores/selection", () => ({
   useSelectionStore: () => ({ selecting: false, has: () => false, click: () => true }),
 }));

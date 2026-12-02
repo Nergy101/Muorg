@@ -36,7 +36,10 @@ function makeEngine(mod: CactusModule): WhistleEngine {
       const pcmPtr = mod._malloc(pcm.length * 4);
       const outPtr = mod._malloc(OUT_CAPACITY);
       try {
-        mod.HEAPF32.set(pcm, pcmPtr / 4);
+        // The engine build may not export HEAPF32 — write the PCM as raw
+        // little-endian bytes through HEAPU8 in that case.
+        if (mod.HEAPF32) mod.HEAPF32.set(pcm, pcmPtr / 4);
+        else mod.HEAPU8.set(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength), pcmPtr);
         const written = transcribe(pcmPtr, pcm.length, "", "", 0, outPtr, OUT_CAPACITY);
         if (written < 0) throw new Error(`cactus_transcribe failed: ${lastError()}`);
         const raw = mod.UTF8ToString(outPtr);

@@ -1,6 +1,42 @@
 <template>
   <div class="absolute inset-0 flex flex-col overflow-hidden bg-background">
     <div ref="scroller" class="min-h-0 flex-1 overflow-y-auto pb-[var(--bottom-inset)]">
+      <!-- Search bar at the top: Enter (or the search icon) opens the search
+           page with the query (/search?q=…). -->
+      <div class="content-col px-4 pb-2 pt-3">
+        <div
+          class="glass-field flex h-11 items-center gap-2 rounded-full px-4 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary"
+        >
+          <MageIcon name="search" class="h-4 w-4 shrink-0 text-on-surface-variant" />
+          <input
+            v-model="homeQuery"
+            type="text"
+            placeholder="Search"
+            aria-label="Search"
+            class="search-input min-w-0 flex-1 bg-transparent text-body-lg text-on-surface outline-none placeholder:text-on-surface-variant"
+            @keyup.enter="goSearch"
+          />
+          <button
+            v-if="homeQuery"
+            type="button"
+            class="shrink-0 text-on-surface-variant"
+            aria-label="Clear search"
+            @click="homeQuery = ''"
+          >
+            <MageIcon name="multiply" class="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            class="shrink-0 text-on-surface-variant"
+            aria-label="Search"
+            :disabled="!homeQuery.trim()"
+            @click="goSearch"
+          >
+            <MageIcon name="arrow-right" class="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
       <!-- Brand row: the Muorg mark and name on the left (as in the sidebar),
            "Shuffle all" + "Play random mix" on the right (mirrors the Android
            app's HomeHeader). On desktop the navbar already shows the logo, so
@@ -295,6 +331,14 @@ import type { AlbumGridItem, CatalogTrack } from "../types";
 const route = useRoute();
 const router = useRouter();
 const lib = useLibraryStore();
+
+/** Home search bar query — Enter/icon opens the search page with it. */
+const homeQuery = ref("");
+function goSearch(): void {
+  const q = homeQuery.value.trim();
+  if (!q) return;
+  void router.push({ name: "search", query: { q } });
+}
 /** Nothing to browse yet: the catalog finished loading and holds no tracks. */
 const libraryEmpty = computed(() => !lib.loading && !lib.loadingMore && !lib.error && lib.tracks.length === 0);
 const player = usePlayerStore();

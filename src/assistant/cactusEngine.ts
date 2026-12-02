@@ -18,7 +18,8 @@ export interface CactusModule {
   _malloc(size: number): number;
   _free(ptr: number): void;
   HEAPU8: Uint8Array;
-  HEAPF32: Float32Array;
+  /** Not every engine build exports the F32 view — callers must fall back to HEAPU8. */
+  HEAPF32?: Float32Array;
   UTF8ToString(ptr: number): string;
 }
 
