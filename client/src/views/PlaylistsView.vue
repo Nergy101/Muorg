@@ -48,6 +48,7 @@ function playIds(ids: number[]) {
 
 async function playPlaylist(id: number) {
   playIds(await playlistTrackIds(id));
+  store.setPlayingFromPlaylistId(id);
 }
 
 async function shufflePlaylist(id: number) {
@@ -57,6 +58,7 @@ async function shufflePlaylist(id: number) {
     [ids[i], ids[j]] = [ids[j], ids[i]];
   }
   playIds(ids);
+  store.setPlayingFromPlaylistId(id);
 }
 </script>
 

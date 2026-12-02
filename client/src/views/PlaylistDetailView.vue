@@ -49,12 +49,14 @@ function playAll() {
   store.setQueueFromContext(playlistTracks.value.map((t) => t.id));
   store.setSelection([playlistTracks.value[0].id]);
   store.setPlayRequestTrackId(playlistTracks.value[0].id);
+  store.setPlayingFromPlaylistId(props.id);
 }
 
 function playTrack(track: CatalogTrack) {
   store.setQueueFromContext(playlistTracks.value.map((t) => t.id));
   store.setSelection([track.id]);
   store.setPlayRequestTrackId(track.id);
+  store.setPlayingFromPlaylistId(props.id);
 }
 
 // ── Row context menu (3-dots) ───────────────────────────────────────────────

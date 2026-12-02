@@ -334,6 +334,7 @@ export const useAssistantStore = defineStore("assistant", {
         catalog.setQueueFromContext(ids);
         catalog.setSelection([ids[0]]);
         catalog.setPlayRequestTrackId(ids[0]);
+        catalog.setPlayingFromPlaylistId(opt.id);
         this.messages.push({ role: "assistant", text: `Playing “${opt.name}”.`, action: true, track: tracks[0] });
       } catch (err) {
         this.messages.push({
@@ -351,7 +352,9 @@ export const useAssistantStore = defineStore("assistant", {
           this.messages.push({ role: "assistant", text: `“${opt.name}” is empty.` });
           return;
         }
-        useCatalogStore().startShuffleAll(tracks);
+        const catalog = useCatalogStore();
+        catalog.startShuffleAll(tracks);
+        catalog.setPlayingFromPlaylistId(opt.id);
         this.messages.push({
           role: "assistant",
           text: `Shuffling “${opt.name}”.`,

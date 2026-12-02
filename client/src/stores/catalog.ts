@@ -916,6 +916,9 @@ export const useCatalogStore = defineStore("catalog", {
     setQueueFromContext(trackIds: number[]) {
       this.queueTrackIds = [...trackIds];
       this.queueSplitIndex = 0;
+      // A new playback context is not a playlist unless the caller says so
+      // right after this call (playlist play paths set it explicitly).
+      this.playingFromPlaylistId = null;
     },
     /**
      * User "Add to queue": insert at the split boundary (end of "Your queue")
