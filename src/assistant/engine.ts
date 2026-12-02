@@ -109,10 +109,12 @@ function parseCompletion(raw: string): CompletionResult {
       text?: string;
       message?: string;
       content?: string;
+      /** The engine explains non-tool answers in `reasoning`. */
+      reasoning?: string;
       function_calls?: { name?: string; arguments?: unknown }[];
       tool_calls?: { name?: string; function?: { name?: string; arguments?: unknown }; arguments?: unknown }[];
     };
-    const text = data.text ?? data.message ?? data.content ?? "";
+    const text = data.text ?? data.message ?? data.content ?? data.reasoning ?? "";
     const rawCalls: { name?: string; function?: { name?: string; arguments?: unknown }; arguments?: unknown }[] =
       data.function_calls ?? data.tool_calls ?? [];
     const calls: AssistantToolCall[] = rawCalls.map((c) => {
