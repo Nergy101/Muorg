@@ -14,6 +14,8 @@ export interface AssistantMessage {
   candidates?: CatalogTrack[];
   /** True for error replies — the UI offers a copy-to-clipboard button. */
   error?: boolean;
+  /** True when the message reports an action the agent just performed. */
+  action?: boolean;
 }
 
 export const EXAMPLE_PROMPTS = [
@@ -70,7 +72,7 @@ export const useAssistantStore = defineStore("assistant", () => {
         const action = resolveToolCall(call, useLibraryStore().tracks);
         await execute(action);
       } else {
-        messages.value.push({ role: "assistant", text: result.text || "…" });
+        messages.value.push({ role: "assistant", text: result.text.trim() || "I'm not sure how to help with that." });
       }
     } catch (err) {
       messages.value.push({
@@ -89,7 +91,7 @@ export const useAssistantStore = defineStore("assistant", () => {
     switch (action.kind) {
       case "play_track":
         await player.playTrack(action.track, action.queue);
-        messages.value.push({ role: "assistant", text: action.reply });
+        messages.value.push({ role: "assistant", text: action.reply, action: true });
         break;
       case "play_album":
       case "play_artist":
@@ -97,14 +99,14 @@ export const useAssistantStore = defineStore("assistant", () => {
         const first = action.queue[0];
         if (action.kind === "shuffle_all") player.startShuffleAll(action.queue);
         else await player.playTrack(first, action.queue);
-        messages.value.push({ role: "assistant", text: action.reply });
+        messages.value.push({ role: "assistant", text: action.reply, action: true });
         break;
       }
       case "ambiguous":
         messages.value.push({ role: "assistant", text: action.reply, candidates: action.candidates });
         break;
       case "no_match":
-        messages.value.push({ role: "assistant", text: action.reply });
+        messages.value.push({ role: "assistant", text: action.reply, action: true });
         break;
     }
   }
@@ -116,6 +118,7 @@ export const useAssistantStore = defineStore("assistant", () => {
     messages.value.push({
       role: "assistant",
       text: `Playing “${track.title}”${track.artist ? ` by ${track.artist}` : ""}.`,
+      action: true,
     });
   }
 

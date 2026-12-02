@@ -17,6 +17,8 @@ export interface AssistantMessage {
   candidates?: CatalogTrack[];
   /** True for error replies — the UI offers a copy-to-clipboard button. */
   error?: boolean;
+  /** True when the message reports an action the agent just performed. */
+  action?: boolean;
 }
 
 export const EXAMPLE_PROMPTS = [
@@ -79,7 +81,7 @@ export const useAssistantStore = defineStore("assistant", {
           const catalog = useCatalogStore();
           await this.execute(resolveToolCall(call, catalog.tracks));
         } else {
-          this.messages.push({ role: "assistant", text: result.text || "…" });
+          this.messages.push({ role: "assistant", text: result.text.trim() || "I'm not sure how to help with that." });
         }
       } catch (err) {
         this.messages.push({
@@ -98,7 +100,7 @@ export const useAssistantStore = defineStore("assistant", {
           catalog.setQueueFromContext(action.queue.map((t) => t.id));
           catalog.setSelection([action.track.id]);
           catalog.setPlayRequestTrackId(action.track.id);
-          this.messages.push({ role: "assistant", text: action.reply });
+          this.messages.push({ role: "assistant", text: action.reply, action: true });
           break;
         case "play_album":
         case "play_artist": {
@@ -106,18 +108,18 @@ export const useAssistantStore = defineStore("assistant", {
           catalog.setQueueFromContext(ids);
           catalog.setSelection([ids[0]]);
           catalog.setPlayRequestTrackId(ids[0]);
-          this.messages.push({ role: "assistant", text: action.reply });
+          this.messages.push({ role: "assistant", text: action.reply, action: true });
           break;
         }
         case "shuffle_all":
           catalog.startShuffleAll(action.queue);
-          this.messages.push({ role: "assistant", text: action.reply });
+          this.messages.push({ role: "assistant", text: action.reply, action: true });
           break;
         case "ambiguous":
           this.messages.push({ role: "assistant", text: action.reply, candidates: action.candidates });
           break;
         case "no_match":
-          this.messages.push({ role: "assistant", text: action.reply });
+          this.messages.push({ role: "assistant", text: action.reply, action: true });
           break;
       }
     },
@@ -129,6 +131,7 @@ export const useAssistantStore = defineStore("assistant", {
       this.messages.push({
         role: "assistant",
         text: `Playing “${track.title}”${track.artist ? ` by ${track.artist}` : ""}.`,
+        action: true,
       });
     },
   },

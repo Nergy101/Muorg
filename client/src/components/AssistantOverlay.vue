@@ -3,19 +3,19 @@
     v-if="assistant.open && assistant.enabled"
     class="fixed bottom-24 right-3 z-40 flex max-h-[70vh] w-[min(92vw,380px)] flex-col overflow-hidden rounded-2xl bg-surface shadow-xl ring-1 ring-outline/15"
     role="dialog"
-    aria-label="AI assistant"
+    aria-label="Muork AI assistant"
   >
     <!-- Header -->
     <div class="flex items-center gap-2 border-b border-outline/15 px-3 py-2">
       <FeatherIcon name="robot-happy" class="h-5 w-5 shrink-0 text-primary" />
       <span class="min-w-0 flex-1">
-        <span class="block text-sm font-semibold text-on-surface">Assistant</span>
+        <span class="block text-sm font-semibold text-on-surface">Muork</span>
         <span class="block truncate text-xs text-on-surface-variant">{{ statusLabel }}</span>
       </span>
       <button
         type="button"
         class="text-on-surface-variant hover:text-on-surface"
-        aria-label="Close assistant"
+        aria-label="Close Muork"
         @click="assistant.close()"
       >
         <FeatherIcon name="x" class="h-4 w-4" />
@@ -58,7 +58,11 @@
           class="max-w-[85%] rounded-2xl px-3 py-1.5 text-sm"
           :class="m.role === 'user' ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface'"
         >
-          <p class="whitespace-pre-wrap">{{ m.text }}</p>
+          <p class="whitespace-pre-wrap">
+            <span v-if="m.action" class="mr-1 inline-flex items-center gap-1 font-semibold text-green-600 dark:text-green-400">
+              <FeatherIcon name="check-circle" class="h-3.5 w-3.5" />Did:
+            </span>{{ m.text }}
+          </p>
           <button
             v-if="m.error"
             type="button"
@@ -141,7 +145,7 @@ const statusLabel = computed(() => {
     case "error":
       return "Model failed to load";
     default:
-      return "On-device · Needle";
+      return "On-device · Muork (Needle)";
   }
 });
 

@@ -120,8 +120,8 @@ function toggleTheme() {
         v-if="needleEnabled"
         type="button"
         class="topbar-search-clear"
-        aria-label="AI assistant"
-        title="AI assistant"
+        aria-label="Muork AI assistant"
+        title="Muork"
         @click="assistant.toggle()"
       >
         <FeatherIcon name="robot-happy" class="h-4 w-4" />

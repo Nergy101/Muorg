@@ -49,8 +49,8 @@
               v-if="needleEnabled"
               type="button"
               class="text-on-surface-variant lg:hover:text-primary"
-              aria-label="AI assistant"
-              data-tip="AI assistant"
+              aria-label="Muork AI assistant"
+              data-tip="Muork"
               @click="assistant.toggle()"
             >
               <MageIcon name="robot-happy" class="h-4 w-4" />
