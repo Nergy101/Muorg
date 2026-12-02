@@ -2,46 +2,56 @@
  * Shared loader for the Cactus on-device engine (WASM) and model files.
  * Used by both Whistle (speech-to-text) and Needle (assistant/tool-calling).
  *
- * The engine script is fetched lazily from the Cactus CDN, and model files
- * (.cact) are downloaded once and cached via the Cache API — nothing is
- * fetched until the corresponding Labs setting is enabled and first used.
- *
- * NOTE: the exact browser entry point of the Cactus engine should be confirmed
- * against the needle repo's browser target (github.com/cactus-compute/needle)
- * when wiring this up — see docs/ai-sparkle-plan.md open questions.
+ * The engine script (cactus.js + cactus.wasm, ~1.4 MB) is fetched lazily from
+ * Hugging Face and exposes a global `createCactus()` factory returning the
+ * emscripten module; model files (.cact) are downloaded once and cached via
+ * the Cache API. Nothing is fetched until the corresponding Labs setting is
+ * enabled and first used.
  */
 
 export const ENGINE_URL =
   "https://huggingface.co/Cactus-Compute/cactus/resolve/main/releases/4.2.2/wasm/cactus.js";
 
-interface CactusGlobal {
-  load(model: ArrayBuffer): Promise<unknown>;
+/** The subset of the emscripten module we use. */
+export interface CactusModule {
+  cwrap(ident: string, returnType: "number" | "string", argTypes: string[]): (...args: never[]) => unknown;
+  _malloc(size: number): number;
+  _free(ptr: number): void;
+  HEAPU8: Uint8Array;
+  HEAPF32: Float32Array;
+  UTF8ToString(ptr: number): string;
 }
 
 declare global {
   interface Window {
-    Cactus?: CactusGlobal;
+    createCactus?: () => Promise<CactusModule>;
   }
 }
 
 /** Loads the Cactus WASM engine script exactly once. */
 export function loadEngineScript(): Promise<void> {
-  if (window.Cactus) return Promise.resolve();
+  if (window.createCactus) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>(`script[src="${ENGINE_URL}"]`);
+    const onLoad = () => (window.createCactus ? resolve() : reject(new Error("Cactus engine script did not define createCactus")));
     if (existing) {
-      existing.addEventListener("load", () => resolve(), { once: true });
-      existing.addEventListener("error", () => reject(new Error("Cactus engine script failed to load")), {
-        once: true,
-      });
+      existing.addEventListener("load", onLoad, { once: true });
+      existing.addEventListener("error", () => reject(new Error("Cactus engine script failed to load")), { once: true });
       return;
     }
     const script = document.createElement("script");
     script.src = ENGINE_URL;
-    script.onload = () => resolve();
+    script.onload = onLoad;
     script.onerror = () => reject(new Error("Cactus engine script failed to load"));
     document.head.appendChild(script);
   });
+}
+
+/** Loads the engine script and instantiates the WASM module. */
+export async function createCactusEngine(): Promise<CactusModule> {
+  await loadEngineScript();
+  if (!window.createCactus) throw new Error("Cactus engine did not initialize");
+  return window.createCactus();
 }
 
 /** Downloads a model file once and serves it from the Cache API afterwards.
