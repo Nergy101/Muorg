@@ -40,3 +40,9 @@ export async function transcribeWithWhistle(pcm: Float32Array, sampleRate = 1600
   const engine = await enginePromise;
   return engine.transcribe(pcm, sampleRate);
 }
+
+/** Drops the in-memory engine so the next call reloads it (used when the
+ *  model file is removed from the device cache). */
+export function resetWhistleEngine(): void {
+  enginePromise = null;
+}

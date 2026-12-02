@@ -87,3 +87,10 @@ export async function completeWithNeedle(
   const engine = await enginePromise;
   return engine.complete(messages, { tools });
 }
+
+/** Drops the in-memory engine so the next call reloads it (used when the
+ *  model file is removed from the device cache). */
+export function resetNeedleEngine(): void {
+  enginePromise = null;
+  setStatus("idle");
+}
