@@ -1,0 +1,212 @@
+/**
+ * Tool layer for the Needle assistant: the JSON schemas handed to the model,
+ * plus the resolution of a tool call against the local catalog and its
+ * execution through the player store.
+ *
+ * Resolution is deliberately conservative: a tool call only auto-executes
+ * when the best catalog match clears CONFIDENCE_THRESHOLD with a margin over
+ * the runner-up; otherwise the assistant replies with clickable candidates.
+ */
+
+import type { CatalogTrack } from "../types";
+import type { AssistantToolCall, ToolSchema } from "./engine";
+
+/** Minimum score for a match to count as confident. */
+export const CONFIDENCE_THRESHOLD = 0.9;
+/** Required score gap between the best and second-best match. */
+export const CONFIDENCE_MARGIN = 0.2;
+
+export const SYSTEM_PROMPT = `You are Muorg's on-device assistant. The user is talking about their local music library.
+You can control playback with the provided tools. Only call a tool when you are confident it matches something in the library; otherwise answer in one short sentence and ask for clarification.
+Keep answers to one or two short sentences.`;
+
+export const ASSISTANT_TOOLS: ToolSchema[] = [
+  {
+    name: "play_track",
+    description: "Play a single track from the library, matched by title and optionally artist.",
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Song title" },
+        artist: { type: "string", description: "Artist name, if known" },
+      },
+      required: ["title"],
+    },
+  },
+  {
+    name: "play_album",
+    description: "Play a whole album from the library.",
+    parameters: {
+      type: "object",
+      properties: { name: { type: "string", description: "Album name" } },
+      required: ["name"],
+    },
+  },
+  {
+    name: "play_artist",
+    description: "Play all tracks by an artist from the library.",
+    parameters: {
+      type: "object",
+      properties: { name: { type: "string", description: "Artist name" } },
+      required: ["name"],
+    },
+  },
+  {
+    name: "shuffle_all",
+    description: "Shuffle the entire library.",
+    parameters: { type: "object", properties: {} },
+  },
+];
+
+function norm(s: string | null | undefined): string {
+  return (s ?? "").toLowerCase().trim();
+}
+
+/** Album identity mirrors the server's: album name + album artist. */
+export function albumKey(t: CatalogTrack): string {
+  return `${norm(t.album) || "unknown album"}|||${norm(t.album_artist)}`;
+}
+
+export interface ScoredTrack {
+  track: CatalogTrack;
+  score: number;
+}
+
+function scoreText(query: string, value: string | null | undefined): number {
+  const q = norm(query);
+  const v = norm(value);
+  if (!q || !v) return 0;
+  if (v === q) return 1;
+  if (v.startsWith(q)) return 0.85;
+  if (v.includes(q)) return 0.7;
+  // Word overlap fallback for reordered phrasing ("Song Title" vs "Title, Song").
+  const qWords = q.split(/\s+/).filter(Boolean);
+  const vWords = new Set(v.split(/\s+/).filter(Boolean));
+  const overlap = qWords.filter((w) => vWords.has(w)).length;
+  return qWords.length > 0 ? (overlap / qWords.length) * 0.6 : 0;
+}
+
+/** Ranks tracks by title match, with an artist bonus/penalty. */
+export function matchTracks(title: string, artist: string | undefined, tracks: CatalogTrack[]): ScoredTrack[] {
+  const artistQ = norm(artist);
+  return tracks
+    .map((track) => {
+      let score = scoreText(title, track.title);
+      if (artistQ) {
+        const artistScore = Math.max(
+          scoreText(artistQ, track.artist),
+          scoreText(artistQ, track.album_artist),
+        );
+        score = score * 0.7 + artistScore * 0.3;
+      }
+      return { track, score };
+    })
+    .filter((s) => s.score > 0)
+    .sort((a, b) => b.score - a.score);
+}
+
+/** Ranks distinct albums by name match. */
+export function matchAlbums(name: string, tracks: CatalogTrack[]): { name: string; tracks: CatalogTrack[]; score: number }[] {
+  const groups = new Map<string, CatalogTrack[]>();
+  for (const t of tracks) {
+    const key = albumKey(t);
+    const list = groups.get(key) ?? [];
+    list.push(t);
+    groups.set(key, list);
+  }
+  return [...groups.entries()]
+    .map(([, list]) => {
+      const albumName = list[0].album ?? "Unknown Album";
+      return { name: albumName, tracks: sortAlbum(list), score: scoreText(name, albumName) };
+    })
+    .filter((a) => a.score > 0)
+    .sort((a, b) => b.score - a.score);
+}
+
+/** Ranks distinct artists by name match. */
+export function matchArtists(name: string, tracks: CatalogTrack[]): { name: string; tracks: CatalogTrack[]; score: number }[] {
+  const groups = new Map<string, CatalogTrack[]>();
+  for (const t of tracks) {
+    const artist = norm(t.artist ?? t.album_artist);
+    if (!artist) continue;
+    const list = groups.get(artist) ?? [];
+    list.push(t);
+    groups.set(artist, list);
+  }
+  return [...groups.entries()]
+    .map(([artist, list]) => ({ name: artist, tracks: list, score: scoreText(name, artist) }))
+    .filter((a) => a.score > 0)
+    .sort((a, b) => b.score - a.score);
+}
+
+function sortAlbum(tracks: CatalogTrack[]): CatalogTrack[] {
+  return [...tracks].sort(
+    (a, b) =>
+      (a.disc_number ?? 1) - (b.disc_number ?? 1) ||
+      (a.track_number ?? 0) - (b.track_number ?? 0) ||
+      norm(a.title).localeCompare(norm(b.title)),
+  );
+}
+
+export type ResolvedAction =
+  | { kind: "play_track"; track: CatalogTrack; queue: CatalogTrack[]; reply: string }
+  | { kind: "play_album"; album: string; queue: CatalogTrack[]; reply: string }
+  | { kind: "play_artist"; artist: string; queue: CatalogTrack[]; reply: string }
+  | { kind: "shuffle_all"; queue: CatalogTrack[]; reply: string }
+  | { kind: "ambiguous"; candidates: CatalogTrack[]; reply: string }
+  | { kind: "no_match"; reply: string };
+
+/** Turns a model tool call into a concrete, confidence-checked action. */
+export function resolveToolCall(call: AssistantToolCall, tracks: CatalogTrack[]): ResolvedAction {
+  const args = call.arguments ?? {};
+  switch (call.name) {
+    case "play_track": {
+      const title = String(args.title ?? "");
+      const artist = args.artist != null ? String(args.artist) : undefined;
+      const ranked = matchTracks(title, artist, tracks);
+      const top = ranked[0];
+      const second = ranked[1];
+      if (!top) return { kind: "no_match", reply: `I couldn't find “${title}” in your library.` };
+      if (top.score >= CONFIDENCE_THRESHOLD && (!second || top.score - second.score >= CONFIDENCE_MARGIN)) {
+        const queue = ranked.slice(0, 5).map((s) => s.track);
+        return {
+          kind: "play_track",
+          track: top.track,
+          queue,
+          reply: `Playing “${top.track.title}”${top.track.artist ? ` by ${top.track.artist}` : ""}.`,
+        };
+      }
+      return {
+        kind: "ambiguous",
+        candidates: ranked.slice(0, 5).map((s) => s.track),
+        reply: `Did you mean one of these?`,
+      };
+    }
+    case "play_album": {
+      const name = String(args.name ?? "");
+      const ranked = matchAlbums(name, tracks);
+      const top = ranked[0];
+      if (!top) return { kind: "no_match", reply: `I couldn't find an album called “${name}”.` };
+      if (top.score >= CONFIDENCE_THRESHOLD) {
+        return { kind: "play_album", album: top.name, queue: top.tracks, reply: `Playing the album “${top.name}”.` };
+      }
+      return { kind: "ambiguous", candidates: top.tracks.slice(0, 5), reply: `Did you mean the album “${top.name}”?` };
+    }
+    case "play_artist": {
+      const name = String(args.name ?? "");
+      const ranked = matchArtists(name, tracks);
+      const top = ranked[0];
+      if (!top) return { kind: "no_match", reply: `I couldn't find an artist called “${name}”.` };
+      if (top.score >= CONFIDENCE_THRESHOLD) {
+        return { kind: "play_artist", artist: top.name, queue: top.tracks, reply: `Playing ${top.name}.` };
+      }
+      return { kind: "ambiguous", candidates: top.tracks.slice(0, 5), reply: `Did you mean ${top.name}?` };
+    }
+    case "shuffle_all": {
+      if (tracks.length === 0) return { kind: "no_match", reply: "Your library is empty." };
+      return { kind: "shuffle_all", queue: tracks, reply: "Shuffling your library." };
+    }
+    default:
+      return { kind: "no_match", reply: "I don't know how to do that yet." };
+  }
+}

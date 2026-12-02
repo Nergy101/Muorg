@@ -106,6 +106,7 @@
     </div>
   </div>
   <Toast />
+  <AssistantOverlay />
   <SelectionBar />
   <PlaylistDuplicateDialog />
   <KeyMapModal />
@@ -124,6 +125,7 @@ import MiniPlayer from "./components/MiniPlayer.vue";
 import ProfileBadge from "./components/ProfileBadge.vue";
 import LibrarySearchBar from "./components/LibrarySearchBar.vue";
 import Toast from "./components/Toast.vue";
+import AssistantOverlay from "./components/AssistantOverlay.vue";
 import SelectionBar from "./components/SelectionBar.vue";
 import PlaylistDuplicateDialog from "./components/PlaylistDuplicateDialog.vue";
 import MetadataEditorHost from "./components/metadata/MetadataEditorHost.vue";

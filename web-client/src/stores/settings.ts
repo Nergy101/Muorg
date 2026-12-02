@@ -136,6 +136,15 @@ export const useSettingsStore = defineStore("settings", () => {
   /** Per-device name recorded with plays on the server (Q19). Required: an
    *  emptied field falls back to the generated default. */
   const deviceName = ref(loadPref("muorg-web-device-name", "") || defaultDeviceName());
+
+  // --- Labs (experimental on-device AI) ------------------------------------
+  // Master switch for the Labs section; the individual models only take
+  // effect while this is on (consumers check both).
+  const labsAiEnabled = ref(loadPref("muorg-web-labs-ai", false));
+  /** Needle: on-device assistant behind the sparkle button in the search bar. */
+  const labsNeedleEnabled = ref(loadPref("muorg-web-labs-needle", false));
+  /** Whistle: on-device speech-to-text behind the dictation mic on text inputs. */
+  const labsWhistleEnabled = ref(loadPref("muorg-web-labs-whistle", false));
   /** Copy the original file before writing tags (server-side backup). Off by
    *  default (Q1); the first-write and bulk-edit warnings are the mitigation. */
   const backupBeforeWrite = ref(loadPref("muorg-web-backup-before-write", false));
@@ -367,6 +376,29 @@ export const useSettingsStore = defineStore("settings", () => {
     savePref("muorg-web-device-name", deviceName.value);
   }
 
+  /** Master Labs switch — turning it off also disables every model under it,
+   *  so no model stays "enabled" while its section is switched off. */
+  function setLabsAiEnabled(v: boolean): void {
+    labsAiEnabled.value = v;
+    savePref("muorg-web-labs-ai", v);
+    if (!v) {
+      labsNeedleEnabled.value = false;
+      labsWhistleEnabled.value = false;
+      savePref("muorg-web-labs-needle", false);
+      savePref("muorg-web-labs-whistle", false);
+    }
+  }
+
+  function setLabsNeedleEnabled(v: boolean): void {
+    labsNeedleEnabled.value = v;
+    savePref("muorg-web-labs-needle", v);
+  }
+
+  function setLabsWhistleEnabled(v: boolean): void {
+    labsWhistleEnabled.value = v;
+    savePref("muorg-web-labs-whistle", v);
+  }
+
   /** Adds a history entry to the front, deduping on type+value and capping
    *  the list; shared by query and artist entries. */
   function addHistoryEntry(entry: SearchHistoryEntry): void {
@@ -454,6 +486,12 @@ export const useSettingsStore = defineStore("settings", () => {
     autoCacheEnabled,
     autoCacheMaxBytes,
     deviceName,
+    labsAiEnabled,
+    labsNeedleEnabled,
+    labsWhistleEnabled,
+    setLabsAiEnabled,
+    setLabsNeedleEnabled,
+    setLabsWhistleEnabled,
     searchHistory,
     recentSearchResultIds,
     resolvedTheme,

@@ -344,6 +344,12 @@ export const useSettingsStore = defineStore("settings", {
     /** Session persistence: playback position in seconds. */
     sessionCurrentPositionSecs: 0,
     backupBeforeWrite: false,
+    /** Labs: master switch for experimental on-device AI features. */
+    labsAiEnabled: false,
+    /** Labs → Needle: on-device assistant behind the search-bar robot button. */
+    labsNeedleEnabled: false,
+    /** Labs → Whistle: on-device speech-to-text dictation mic on text inputs. */
+    labsWhistleEnabled: false,
     /** Q1: the one-time "writing tags changes files on disk" warning has been shown. */
     tagWriteWarned: false,
     /**
@@ -436,6 +442,9 @@ export const useSettingsStore = defineStore("settings", {
         }
         if ("sessionCurrentPositionSecs" in data) this.sessionCurrentPositionSecs = coercePositionSecs(data.sessionCurrentPositionSecs);
         if ("backupBeforeWrite" in data) this.backupBeforeWrite = coerceBool(data.backupBeforeWrite, false);
+        if ("labsAiEnabled" in data) this.labsAiEnabled = coerceBool(data.labsAiEnabled, false);
+        if ("labsNeedleEnabled" in data) this.labsNeedleEnabled = coerceBool(data.labsNeedleEnabled, false);
+        if ("labsWhistleEnabled" in data) this.labsWhistleEnabled = coerceBool(data.labsWhistleEnabled, false);
         if ("tagWriteWarned" in data) this.tagWriteWarned = coerceBool(data.tagWriteWarned, false);
         if ("pinnedPlaylistIdsByType" in data) {
           const v = data.pinnedPlaylistIdsByType;
@@ -511,6 +520,9 @@ export const useSettingsStore = defineStore("settings", {
           sessionCurrentTrackId: this.sessionCurrentTrackId,
           sessionCurrentPositionSecs: this.sessionCurrentPositionSecs,
           backupBeforeWrite: this.backupBeforeWrite,
+          labsAiEnabled: this.labsAiEnabled,
+          labsNeedleEnabled: this.labsNeedleEnabled,
+          labsWhistleEnabled: this.labsWhistleEnabled,
           tagWriteWarned: this.tagWriteWarned,
           pinnedPlaylistIdsByType: this.pinnedPlaylistIdsByType,
           // Legacy key kept so older app versions still see the local-mode pins.
@@ -794,6 +806,23 @@ export const useSettingsStore = defineStore("settings", {
     },
     setBackupBeforeWrite(value: boolean) {
       this.backupBeforeWrite = value;
+      this.saveToFile();
+    },
+    /** Master Labs switch — turning it off also clears both model toggles. */
+    setLabsAiEnabled(value: boolean) {
+      this.labsAiEnabled = value;
+      if (!value) {
+        this.labsNeedleEnabled = false;
+        this.labsWhistleEnabled = false;
+      }
+      this.saveToFile();
+    },
+    setLabsNeedleEnabled(value: boolean) {
+      this.labsNeedleEnabled = value;
+      this.saveToFile();
+    },
+    setLabsWhistleEnabled(value: boolean) {
+      this.labsWhistleEnabled = value;
       this.saveToFile();
     },
     setTagWriteWarned(value: boolean) {

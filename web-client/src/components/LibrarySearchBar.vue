@@ -16,20 +16,46 @@
             v-model="query"
             type="text"
             placeholder="Search"
-            class="search-input w-full bg-transparent pr-8 text-body-lg text-on-surface outline-none placeholder:text-on-surface-variant"
+            class="search-input w-full bg-transparent text-body-lg text-on-surface outline-none placeholder:text-on-surface-variant"
+            :class="inputPaddingClass"
             @keyup.enter="onSearchEnter"
             @focus="emit('focus')"
             @blur="emit('blur')"
           />
-          <button
-            v-if="query"
-            type="button"
-            class="absolute right-0 top-1/2 -translate-y-1/2 text-on-surface-variant"
-            aria-label="Clear search"
-            @click="clearSearch"
-          >
-            <MageIcon name="multiply" class="h-4 w-4" />
-          </button>
+          <div class="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-1">
+            <button
+              v-if="query"
+              type="button"
+              class="text-on-surface-variant"
+              aria-label="Clear search"
+              @click="clearSearch"
+            >
+              <MageIcon name="multiply" class="h-4 w-4" />
+            </button>
+            <!-- Dictation (Labs → Whistle): mic button on the text input. -->
+            <button
+              v-if="whistleEnabled"
+              type="button"
+              class="text-on-surface-variant"
+              :class="{ 'text-primary': dictation.recording.value }"
+              aria-label="Dictation"
+              :data-tip="dictation.recording.value ? 'Listening — tap to stop' : 'Dictation'"
+              @click="void dictation.toggle()"
+            >
+              <MageIcon name="microphone" class="h-4 w-4" />
+            </button>
+            <!-- AI assistant (Labs → Needle): sparkle opens the chat overlay. -->
+            <button
+              v-if="needleEnabled"
+              type="button"
+              class="text-on-surface-variant lg:hover:text-primary"
+              aria-label="AI assistant"
+              data-tip="AI assistant"
+              @click="assistant.toggle()"
+            >
+              <MageIcon name="robot-happy" class="h-4 w-4" />
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -66,11 +92,35 @@ import { useRoute, useRouter } from "vue-router";
 import MageIcon from "./MageIcon.vue";
 import { useLibraryStore } from "../stores/library";
 import { useSettingsStore } from "../stores/settings";
+import { useDictation } from "../composables/useDictation";
+import { useAssistantStore } from "../stores/assistant";
+
+const assistant = useAssistantStore();
 
 const route = useRoute();
 const router = useRouter();
 const lib = useLibraryStore();
 const settings = useSettingsStore();
+
+/** Labs → "Enable AI features" + Needle: shows the sparkle assistant button. */
+const needleEnabled = computed(() => settings.labsAiEnabled && settings.labsNeedleEnabled);
+/** Labs → "Enable AI features" + Whistle: shows the dictation mic button. */
+const whistleEnabled = computed(() => settings.labsAiEnabled && settings.labsWhistleEnabled);
+
+/** Right-side padding for the input so text never runs under the buttons. */
+const inputPaddingClass = computed(() => {
+  let buttons = 0;
+  if (needleEnabled.value) buttons++;
+  if (whistleEnabled.value) buttons++;
+  // Clear button only appears with text; reserve for it plus the AI buttons.
+  return buttons > 0 ? "pr-16" : "pr-8";
+});
+
+/** Dictation appends the transcript to the search query. */
+const dictation = useDictation((text) => {
+  query.value = query.value ? `${query.value} ${text}` : text;
+  commitSearch(query.value);
+});
 
 /** True when the bar sits at the top of the library view (desktop) rather than
  *  in the floating bottom bar (mobile): flips the divider to the bottom edge. */
