@@ -68,7 +68,9 @@ export const useAssistantStore = defineStore("assistant", () => {
       ];
       const result = await completeWithNeedle(history, ASSISTANT_TOOLS);
       const call = result.toolCalls[0];
-      if (call) {
+      // Only execute when the model is confident — low-confidence calls land
+      // in suppressed_calls and must become a text reply instead.
+      if (call && (result.confidence ?? 1) >= 0.5) {
         const action = resolveToolCall(call, useLibraryStore().tracks);
         await execute(action);
       } else {

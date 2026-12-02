@@ -30,6 +30,8 @@ export interface AssistantToolCall {
 export interface CompletionResult {
   text: string;
   toolCalls: AssistantToolCall[];
+  /** The engine's own confidence in the call (0–1); undefined if absent. */
+  confidence?: number;
 }
 
 export type EngineStatus = "idle" | "loading-engine" | "downloading-model" | "ready" | "error";
@@ -111,6 +113,7 @@ function parseCompletion(raw: string): CompletionResult {
       content?: string;
       /** The engine explains non-tool answers in `reasoning`. */
       reasoning?: string;
+      confidence?: number;
       function_calls?: { name?: string; arguments?: unknown }[];
       tool_calls?: { name?: string; function?: { name?: string; arguments?: unknown }; arguments?: unknown }[];
     };
@@ -124,7 +127,7 @@ function parseCompletion(raw: string): CompletionResult {
         arguments: (typeof rawArgs === "string" ? JSON.parse(rawArgs) : rawArgs) as Record<string, unknown>,
       };
     });
-    return { text, toolCalls: calls };
+    return { text, toolCalls: calls, confidence: data.confidence };
   } catch {
     return { text: raw, toolCalls: [] };
   }
