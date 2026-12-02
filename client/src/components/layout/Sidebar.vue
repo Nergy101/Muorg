@@ -260,10 +260,10 @@ onMounted(async () => {
                 @click="onItemClick($event, pl.id)"
                 @contextmenu.prevent="openPlMenu($event, pl)"
               >
-                <span class="pl-icon pl-icon-glass">
+                <span class="pl-icon pl-icon-glass shrink-0">
                   <PlaylistIcon :icon="pl.icon" />
                 </span>
-                <span class="truncate">{{ pl.name }}</span>
+                <span class="min-w-0 flex-1 truncate">{{ pl.name }}</span>
                 <EqualizerBars
                   v-if="playingFromPlaylistId === pl.id"
                   class="shrink-0 text-[#8ab55a]"
