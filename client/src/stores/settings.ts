@@ -316,6 +316,8 @@ export const useSettingsStore = defineStore("settings", {
     pathFormatTemplates: ["<Artist>/<Album>/<TrackNumber> - <TrackTitle>.<Format>"] as string[],
     pathFormatExamplePath: DEFAULT_PATH_FORMAT_EXAMPLE_PATH,
     openSettingsAtTab: null as string | null,
+    /** Settings-page section to open + scroll to next time the view mounts. */
+    pendingSettingsSection: null as string | null,
     settingsModalOpen: false,
     backendMode: getBackendMode() as "local" | "online",
     localServerReady: false,
@@ -750,6 +752,9 @@ export const useSettingsStore = defineStore("settings", {
     },
     setOpenSettingsAtTab(tab: string | null) {
       this.openSettingsAtTab = tab;
+    },
+    setPendingSettingsSection(section: string | null) {
+      this.pendingSettingsSection = section;
     },
     openSettings(tab?: string) {
       if (tab) this.openSettingsAtTab = tab;

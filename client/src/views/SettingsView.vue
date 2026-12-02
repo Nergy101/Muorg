@@ -5,7 +5,7 @@
  * Appearance (theme, accent, card style), Playback, Library, Export & Rockbox,
  * Smart Transform & Metadata Editing, Offline, Server, Development.
  */
-import { ref } from "vue";
+import { nextTick, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import GeneralPanel from "../components/modals/settings/GeneralPanel.vue";
@@ -78,6 +78,22 @@ function toggle(id: string) {
   } catch { /* ignore */ }
 }
 
+// Deep link: something (the "Listening as" badge menu) can ask for a section
+// to be expanded and scrolled into view — e.g. the profiles section.
+const { pendingSettingsSection } = storeToRefs(settings);
+watch(pendingSettingsSection, async (section) => {
+  if (!section) return;
+  settings.setPendingSettingsSection(null);
+  openSections.value[section] = true;
+  try {
+    window.localStorage.setItem(SECTIONS_KEY, JSON.stringify(openSections.value));
+  } catch { /* ignore */ }
+  await nextTick();
+  document
+    .getElementById(`settings-section-${section}`)
+    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+});
+
 const clearingCache = ref(false);
 const cacheMsg = ref("");
 async function clearCache() {
@@ -135,7 +151,12 @@ async function purgeDeleted() {
 
       <!-- Collapsible sections -->
       <div class="flex flex-col gap-2.5">
-        <div v-for="s in SECTIONS" :key="s.id" class="overflow-hidden rounded-2xl bg-surface">
+        <div
+          v-for="s in SECTIONS"
+          :key="s.id"
+          :id="`settings-section-${s.id}`"
+          class="overflow-hidden rounded-2xl bg-surface"
+        >
           <button
             type="button"
             class="flex w-full items-center gap-3 px-4 py-3 text-left"

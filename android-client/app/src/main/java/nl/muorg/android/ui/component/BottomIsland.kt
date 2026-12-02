@@ -133,8 +133,11 @@ fun BottomIsland(
     /** Lights the queue glyph while the queue screen is the one on screen. */
     queueActive: Boolean,
     /** NER-326: "Listening as …" chip shown in the nav island when the server
-     *  has multiple profiles. Null hides it (single-profile view). */
+     *  has multiple profiles. Null hides it (single-profile view). When
+     *  [onProfileClick] is set the chip is tappable and opens the profile
+     *  switcher sheet. */
     profileLabel: String? = null,
+    onProfileClick: (() -> Unit)? = null,
     showTabs: Boolean,
     chrome: (@Composable () -> Unit)?,
     chromeExpanded: Boolean,
@@ -179,7 +182,18 @@ fun BottomIsland(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                    .then(
+                        if (onProfileClick != null) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onProfileClick,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MageIcon(
@@ -194,6 +208,15 @@ fun BottomIsland(
                     style = MaterialTheme.typography.labelSmall,
                     color = accent,
                 )
+                if (onProfileClick != null) {
+                    Spacer(Modifier.weight(1f))
+                    MageIcon(
+                        name = "chevron-down",
+                        contentDescription = "Switch listening profile",
+                        tint = accent,
+                        modifier = Modifier.size(11.dp),
+                    )
+                }
             }
         }
 

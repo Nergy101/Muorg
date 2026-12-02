@@ -387,8 +387,12 @@ fun MuorgNavHost(
 
         composable(
             route = Screen.Settings.route,
-        ) {
+            arguments = listOf(
+                navArgument("section") { type = NavType.StringType; nullable = true; defaultValue = null },
+            ),
+        ) { backStackEntry ->
             SettingsScreen(
+                initialSection = backStackEntry.arguments?.getString("section"),
                 onLoggedOut = {
                     navController.navigate(Screen.Welcome.route) {
                         popUpTo(0) { inclusive = true }

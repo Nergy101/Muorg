@@ -336,6 +336,8 @@ title="Library"
 
       <!-- ─── Listening profiles (NER-326) ──────────────────────────── -->
       <SettingsSection
+        id="profiles"
+        ref="profilesSectionRef"
         title="Listening profiles"
         subtitle="Separate play history and stats per profile"
         icon="user"
@@ -559,6 +561,15 @@ title="Server"
 
       </SettingsSection>
 
+      <!-- ─── Labs ───────────────────────────────────────────────────── -->
+      <SettingsSection
+        title="Labs"
+        subtitle="Experimental on-device AI"
+        icon="wrench"
+      >
+        <LabsSettingsSection />
+      </SettingsSection>
+
       <!-- ─── Development ─────────────────────────────────────────────── -->
       <SettingsSection
 title="Development"
@@ -625,6 +636,7 @@ import LibraryFoldersSection from "../components/settings/LibraryFoldersSection.
 import LibraryTableSettingsSection from "../components/settings/LibraryTableSettingsSection.vue";
 import WriteSettingsSection from "../components/settings/WriteSettingsSection.vue";
 import MaintenanceSection from "../components/settings/MaintenanceSection.vue";
+import LabsSettingsSection from "../components/settings/LabsSettingsSection.vue";
 import ServerConfigSection from "../components/settings/ServerConfigSection.vue";
 import ExportSettingsSection from "../components/settings/ExportSettingsSection.vue";
 import PlaybackAudioSettingsSection from "../components/settings/PlaybackAudioSettingsSection.vue";
@@ -689,17 +701,26 @@ const router = useRouter();
 const route = useRoute();
 const lib = useLibraryStore();
 
-// Deep link: arriving with #backup-before-write (e.g. from the "Backups OFF"
+// Deep links: arriving with #backup-before-write (e.g. from the "Backups OFF"
 // hint on the metadata editors) scrolls the backup toggle into view and
-// focuses its switch.
+// focuses its switch; #profiles (from the "Listening as" badge sheet) opens
+// and scrolls to the listening-profiles section.
+const profilesSectionRef = ref<InstanceType<typeof SettingsSection> | null>(null);
 watch(
   () => route.hash,
   async (hash) => {
-    if (hash !== "#backup-before-write") return;
+    if (hash === "#backup-before-write") {
+      await nextTick();
+      const el = document.getElementById("backup-before-write");
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      el?.querySelector<HTMLElement>('[role="switch"]')?.focus();
+      return;
+    }
+    if (hash !== "#profiles") return;
     await nextTick();
-    const el = document.getElementById("backup-before-write");
-    el?.scrollIntoView({ behavior: "smooth", block: "center" });
-    el?.querySelector<HTMLElement>('[role="switch"]')?.focus();
+    profilesSectionRef.value?.setOpen(true);
+    await nextTick();
+    document.getElementById("profiles")?.scrollIntoView({ behavior: "smooth", block: "start" });
   },
   { immediate: true },
 );

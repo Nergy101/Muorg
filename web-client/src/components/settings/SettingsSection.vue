@@ -39,4 +39,10 @@ const props = withDefaults(
 );
 
 const open = ref(props.defaultOpen);
+
+/** Lets a deep link (e.g. #profiles) force the section open. */
+function setOpen(value: boolean): void {
+  open.value = value;
+}
+defineExpose({ setOpen });
 </script>

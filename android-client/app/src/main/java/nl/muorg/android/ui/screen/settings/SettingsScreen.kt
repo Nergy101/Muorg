@@ -35,6 +35,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -53,11 +55,20 @@ fun SettingsScreen(
     onLoggedOut: () -> Unit,
     onOpenReports: () -> Unit,
     onOpenStats: () -> Unit = {},
+    /** Deep-link target section (e.g. "profiles" from the profile switcher). */
+    initialSection: String? = null,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var showMetadataScanSheet by remember { mutableStateOf(false) }
+
+    // Hoisted so a deep-linked section can be scrolled into view.
+    val scrollState = rememberScrollState()
+    var profilesSectionY by remember { mutableStateOf(0) }
+    LaunchedEffect(initialSection) {
+        if (initialSection == "profiles") scrollState.animateScrollTo(profilesSectionY)
+    }
 
     // Re-read the offline counts every time the screen resumes, so downloads
     // made elsewhere show up without reopening settings.
@@ -90,7 +101,7 @@ fun SettingsScreen(
             // of scrolling away — there is no app bar here to sit under the
             // status bar, so the first section would collide with the clock.
             .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(bottom = LocalBottomInset.current),
     ) {
         // Image, not Icon: the logo carries its own colours and Icon would
@@ -173,9 +184,20 @@ fun SettingsScreen(
                 ServerSection(uiState, viewModel)
             }
             // NER-326: profiles are server-specific, so this section only
-            // exists in server mode.
-            CollapsibleSection("Listening profiles", icon = "user") {
-                ProfilesSection()
+            // exists in server mode. A "profiles" deep link starts it open
+            // and scrolls it into view.
+            Box(
+                modifier = Modifier.onGloballyPositioned {
+                    profilesSectionY = it.positionInParent().y.toInt()
+                },
+            ) {
+                CollapsibleSection(
+                    "Listening profiles",
+                    icon = "user",
+                    defaultOpen = initialSection == "profiles",
+                ) {
+                    ProfilesSection()
+                }
             }
         } else {
             CollapsibleSection("Local folders", icon = "library-music") {

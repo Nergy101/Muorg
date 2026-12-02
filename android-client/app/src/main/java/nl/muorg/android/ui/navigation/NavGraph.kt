@@ -74,6 +74,7 @@ import nl.muorg.android.ui.component.LocalIslandAccent
 import nl.muorg.android.ui.component.MuorgSnackbar
 import nl.muorg.android.ui.component.MuorgSnackbarVisuals
 import nl.muorg.android.ui.component.LocalLibraryChromeHost
+import nl.muorg.android.ui.component.ProfileSwitcherSheet
 import nl.muorg.android.ui.component.TrackActionsSheet
 import nl.muorg.android.ui.component.rememberDominantColor
 import nl.muorg.android.ui.player.PlayerViewModel
@@ -106,7 +107,11 @@ sealed class Screen(val route: String) {
     }
     object Player : Screen("player")
     object Playlists : Screen("playlists")
-    object Settings : Screen("settings")
+    /** [section] deep-links into the settings page (e.g. "profiles"). */
+    object Settings : Screen("settings?section={section}") {
+        fun createRoute(section: String? = null) =
+            if (section == null) "settings" else "settings?section=$section"
+    }
     object Queue : Screen("queue")
     object AlbumDetail : Screen("album/{albumName}?playlistId={playlistId}") {
         fun createRoute(albumName: String, playlistId: Int? = null) =
@@ -316,6 +321,8 @@ fun NavGraph() {
     val playerState by playerViewModel.playerState.collectAsStateWithLifecycle()
     val playlists by playerViewModel.playlists.collectAsStateWithLifecycle()
     var miniPlayerSheet by remember { mutableStateOf(false) }
+    // NER-326: the "Listening as …" chip's profile switcher sheet.
+    var profileSheet by remember { mutableStateOf(false) }
 
     // Scrolling into a page folds the island's chrome (the library's search and
     // filters) away and hands that height back to the content; scrolling back
@@ -434,7 +441,11 @@ fun NavGraph() {
                         if (screen is Screen.Search && alreadyThere) {
                             navViewModel.requestSearchFocus()
                         }
-                        val route = if (screen is Screen.Library) Screen.Library.createRoute() else screen.route
+                        val route = when (screen) {
+                            is Screen.Library -> Screen.Library.createRoute()
+                            is Screen.Settings -> Screen.Settings.createRoute()
+                            else -> screen.route
+                        }
                         navController.navigate(route) {
                             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                             launchSingleTop = true
@@ -455,6 +466,7 @@ fun NavGraph() {
                     } else {
                         null
                     },
+                    onProfileClick = { profileSheet = true },
                     // The tab row stays; only the chrome (search, filters) folds away.
                     showTabs = selectedTab >= 0,
                     // Driven by the destination, not by LibraryScreen's disposal:
@@ -501,6 +513,19 @@ fun NavGraph() {
                         },
                     )
                 }
+            }
+
+            if (profileSheet) {
+                ProfileSwitcherSheet(
+                    profiles = profilesState.profiles,
+                    activeProfileId = profilesState.activeProfile?.id,
+                    onSelect = { id -> profilesViewModel.setActive(id) },
+                    onOpenSettings = {
+                        profileSheet = false
+                        navController.navigate(Screen.Settings.createRoute("profiles"))
+                    },
+                    onDismiss = { profileSheet = false },
+                )
             }
 
             CastVolumeHud(
