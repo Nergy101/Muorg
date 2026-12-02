@@ -35,6 +35,8 @@ export interface AssistantMessage {
   playlistOptions?: { id: number; name: string }[];
   /** The track that was started (for the track card on a Did: message). */
   track?: CatalogTrack;
+  /** Show an "Open queue" button (shuffle actions). */
+  openQueue?: boolean;
 }
 
 function scoreOf(a: ReturnType<typeof resolveToolCall>): number {
@@ -136,9 +138,11 @@ export const useAssistantStore = defineStore("assistant", {
           // No confident action: try reading the raw query as a playlist or
           // genre, then fall back to a combined did-you-mean grid.
           let handled = false;
+          const pageQuery = trimmed.replace(/^(open|go to|show)\s+/i, "");
           for (const c of [
             { name: "open", arguments: { name: trimmed, kind: "playlist" } },
             { name: "play_genre", arguments: { name: trimmed } },
+            { name: "open", arguments: { name: pageQuery, kind: "page" } },
           ]) {
             const a = resolveToolCall(c, ctx);
             if (a.kind !== "no_match" && a.kind !== "ambiguous" && scoreOf(a) >= 0.9) {
@@ -204,6 +208,8 @@ export const useAssistantStore = defineStore("assistant", {
             action: true,
             confidence,
             album: this.albumItem(action.album, action.queue),
+            track: action.queue[0],
+            openQueue: true,
           });
           break;
         }
@@ -219,7 +225,14 @@ export const useAssistantStore = defineStore("assistant", {
         case "shuffle_artist":
         case "shuffle_all":
           catalog.startShuffleAll(action.queue);
-          this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });
+          this.messages.push({
+            role: "assistant",
+            text: action.reply,
+            action: true,
+            confidence,
+            track: action.queue[0],
+            openQueue: true,
+          });
           break;
         case "control": {
           const el = playerAudioEl.value;

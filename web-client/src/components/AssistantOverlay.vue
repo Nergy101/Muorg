@@ -87,6 +87,14 @@
           <div v-if="m.album" class="mt-2 w-40">
             <AlbumCard :item="m.album" mode="grid" />
           </div>
+          <button
+            v-if="m.openQueue"
+            type="button"
+            class="mt-2 rounded-full bg-surface-container px-3 py-1 text-body-sm text-on-surface ring-1 ring-outline/10 lg:hover:opacity-80"
+            @click="router.push({ name: 'queue' })"
+          >
+            Open queue
+          </button>
           <!-- Track card for "playing track" actions -->
           <div v-if="m.track" class="mt-2 w-40 overflow-hidden rounded-lg bg-surface ring-1 ring-outline/10">
             <img
@@ -192,6 +200,7 @@ import MageIcon from "./MageIcon.vue";
 import AlbumCard from "./AlbumCard.vue";
 import { useAssistantStore, EXAMPLE_PROMPTS } from "../stores/assistant";
 import { useLibraryStore } from "../stores/library";
+import { useRouter } from "vue-router";
 import { modelProgress, modelStatus } from "@shared/assistant/models";
 import { showToast } from "../composables/useToast";
 
@@ -206,6 +215,7 @@ async function copyError(text: string): Promise<void> {
 
 const assistant = useAssistantStore();
 const lib = useLibraryStore();
+const router = useRouter();
 const scrollEl = ref<HTMLElement | null>(null);
 
 /** Blob-URL cover for a candidate track, if cached/available. */

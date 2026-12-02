@@ -93,6 +93,14 @@
           <div v-if="m.album" class="mt-2 w-40">
             <AlbumGridCard :album="m.album" />
           </div>
+          <button
+            v-if="m.openQueue"
+            type="button"
+            class="mt-2 rounded-full bg-surface-container px-3 py-1 text-xs text-on-surface ring-1 ring-outline/15 hover:bg-surface-variant"
+            @click="navigate({ name: 'queue' })"
+          >
+            Open queue
+          </button>
           <!-- Track card for "playing track" actions -->
           <div v-if="m.track" class="mt-2 w-40 rounded-lg bg-surface px-2 py-1.5 ring-1 ring-outline/10">
             <span class="block truncate text-xs text-on-surface">{{ m.track.title }}</span>
@@ -180,6 +188,7 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import AlbumGridCard from "./library/AlbumGridCard.vue";
+import { navigate } from "../state/navigation";
 
 // --- Draggable + collapsible window -----------------------------------------
 
