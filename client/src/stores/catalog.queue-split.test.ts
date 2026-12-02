@@ -180,4 +180,20 @@ describe("queue split (your queue vs system queue)", () => {
     store.restoreSession([1, 2, 3]); // old saves without a split → all system
     expect(store.queueSplitIndex).toBe(0);
   });
+
+  it("playingFromPlaylistId survives setCurrentPlaying(null) but not a new queue context", () => {
+    const store = useCatalogStore();
+    store.setQueueFromContext([10, 20]);
+    store.setPlayingFromPlaylistId(6);
+    expect(store.playingFromPlaylistId).toBe(6);
+    // Track not yet streamed into `tracks` → player reports null: the
+    // playlist is still the playing source, the flag must survive.
+    store.setCurrentPlaying(null);
+    expect(store.playingFromPlaylistId).toBe(6);
+    store.setCurrentPlaying(10);
+    expect(store.playingFromPlaylistId).toBe(6);
+    // A different context (album, mix, shuffle-all) replaces the queue.
+    store.setQueueFromContext([30, 40]);
+    expect(store.playingFromPlaylistId).toBeNull();
+  });
 });

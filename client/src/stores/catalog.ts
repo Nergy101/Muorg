@@ -334,7 +334,10 @@ export const useCatalogStore = defineStore("catalog", {
     setCurrentPlaying(id: number | null) {
       const changed = id !== this.currentPlayingTrackId;
       this.currentPlayingTrackId = id;
-      if (id == null) this.playingFromPlaylistId = null;
+      // Note: a null id (e.g. the track's page hasn't streamed into
+      // `tracks` yet) must NOT clear playingFromPlaylistId — the queue still
+      // came from that playlist. Context changes clear it in
+      // setQueueFromContext instead.
       if (id != null) {
         const idx = this.queueTrackIds.indexOf(id);
         if (idx >= 0) {
