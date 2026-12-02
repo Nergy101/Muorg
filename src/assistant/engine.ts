@@ -76,7 +76,6 @@ function makeEngine(mod: CactusModule): NeedleEngine {
   return {
     async complete(messages, { tools }) {
       const system = messages.find((m) => m.role === "system")?.content ?? "";
-      const convo = messages.filter((m) => m.role !== "system");
       const toolsJson = JSON.stringify(
         tools.map((t) => ({ type: "function", function: t })),
       );
@@ -85,7 +84,11 @@ function makeEngine(mod: CactusModule): NeedleEngine {
       init(system, toolsJson, "");
       const outPtr = mod._malloc(OUT_CAPACITY);
       try {
-        const input = JSON.stringify(convo);
+        // The engine takes the latest user message as plain text — wrapping
+        // it in a JSON messages array makes the model answer "respond"
+        // instead of calling a tool.
+        const lastUser = [...messages].reverse().find((m) => m.role === "user");
+        const input = lastUser?.content ?? "";
         const written = complete(input, 0, 0, 512, outPtr, OUT_CAPACITY);
         if (written < 0) throw new Error(`cactus_complete failed: ${lastError()}`);
         const raw = mod.UTF8ToString(outPtr);

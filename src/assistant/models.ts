@@ -49,18 +49,19 @@ export function modelDownloaded(id: LabsModelId): Promise<boolean> {
   return isCached(LABS_MODELS[id].url, LABS_MODELS[id].cacheName);
 }
 
-/** Downloads the model if missing, updating the shared progress state. */
+/** Downloads the model if missing, updating the shared progress state.
+ *  Returns the full model bytes whether freshly downloaded or cache-hit. */
 export async function ensureModelDownloaded(id: LabsModelId): Promise<ArrayBuffer> {
   if (await modelDownloaded(id)) {
     modelStatus[id] = "downloaded";
     modelProgress[id] = 1;
-    return new ArrayBuffer(0);
+  } else {
+    modelStatus[id] = "downloading";
+    modelProgress[id] = 0;
   }
-  modelStatus[id] = "downloading";
-  modelProgress[id] = 0;
   try {
     const buf = await downloadCached(LABS_MODELS[id].url, LABS_MODELS[id].cacheName, (f) => {
-      modelProgress[id] = f;
+      if (modelStatus[id] === "downloading") modelProgress[id] = f;
     });
     modelStatus[id] = "downloaded";
     modelProgress[id] = 1;
