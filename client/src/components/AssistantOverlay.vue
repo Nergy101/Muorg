@@ -1,7 +1,7 @@
 <template>
   <div
     v-if="assistant.open && assistant.enabled"
-    class="fixed z-40 flex max-h-[70vh] w-[min(92vw,380px)] flex-col overflow-hidden rounded-2xl bg-surface shadow-xl ring-1 ring-outline/15"
+    class="fixed z-40 flex max-h-[70vh] w-[min(92vw,380px)] flex-col overflow-hidden rounded-2xl bg-surface shadow-xl ring-1 ring-outline/15 border-2 border-primary"
     :style="{ left: pos.x + 'px', top: pos.y + 'px' }"
     role="dialog"
     aria-label="Muork AI assistant"
@@ -206,11 +206,19 @@ const statusLabel = computed(() => {
     case "error":
       return "Model failed to load";
     default:
-      return "On-device · Muork (Needle)";
+      return "On-device · Needle";
   }
 });
 
 onMounted(() => assistant.init());
+
+// Unhiding the window must bring it back into the current viewport.
+watch(
+  () => assistant.open,
+  (open) => {
+    if (open) pos.value = clampPos(pos.value.x, pos.value.y);
+  },
+);
 
 watch(
   () => assistant.messages.length,

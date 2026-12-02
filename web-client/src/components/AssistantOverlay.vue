@@ -1,7 +1,7 @@
 <template>
   <div
     v-if="assistant.open && assistant.enabled"
-    class="glass-deep fixed z-40 flex max-h-[70vh] w-[min(92vw,380px)] flex-col overflow-hidden rounded-2xl ring-1 ring-outline/10"
+    class="glass-deep fixed z-40 flex max-h-[70vh] w-[min(92vw,380px)] flex-col overflow-hidden rounded-2xl ring-1 ring-outline/10 border-2 border-primary"
     :style="{ left: pos.x + 'px', top: pos.y + 'px' }"
     role="dialog"
     aria-label="Muork AI assistant"
@@ -163,6 +163,14 @@ function clampPos(x: number, y: number): { x: number; y: number } {
   };
 }
 
+// Unhiding the window must bring it back into the current viewport.
+watch(
+  () => assistant.open,
+  (open) => {
+    if (open) pos.value = clampPos(pos.value.x, pos.value.y);
+  },
+);
+
 onMounted(() => {
   try {
     const stored = JSON.parse(localStorage.getItem(POS_KEY) ?? "null") as { x: number; y: number } | null;
@@ -198,11 +206,11 @@ const statusLabel = computed(() => {
     case "downloading-model":
       return "Downloading Needle model (~20–35 MB, once)…";
     case "ready":
-      return "On-device · Muork (Needle)";
+      return "On-device · Needle";
     case "error":
       return "Model failed to load";
     default:
-      return "On-device · Muork (Needle)";
+      return "On-device · Needle";
   }
 });
 
