@@ -1,17 +1,29 @@
 <template>
   <div
     v-if="assistant.open && assistant.enabled"
-    class="fixed bottom-24 right-3 z-40 flex max-h-[70vh] w-[min(92vw,380px)] flex-col overflow-hidden rounded-2xl bg-surface shadow-xl ring-1 ring-outline/15"
+    class="fixed z-40 flex max-h-[70vh] w-[min(92vw,380px)] flex-col overflow-hidden rounded-2xl bg-surface shadow-xl ring-1 ring-outline/15"
+    :style="{ left: pos.x + 'px', top: pos.y + 'px' }"
     role="dialog"
     aria-label="Muork AI assistant"
   >
-    <!-- Header -->
-    <div class="flex items-center gap-2 border-b border-outline/15 px-3 py-2">
+    <!-- Header (drag handle) -->
+    <div
+      class="flex cursor-move items-center gap-2 border-b border-outline/15 px-3 py-2 select-none"
+      @pointerdown="onHeaderPointerDown"
+    >
       <FeatherIcon name="robot-happy" class="h-5 w-5 shrink-0 text-primary" />
       <span class="min-w-0 flex-1">
         <span class="block text-sm font-semibold text-on-surface">Muork</span>
         <span class="block truncate text-xs text-on-surface-variant">{{ statusLabel }}</span>
       </span>
+      <button
+        type="button"
+        class="text-on-surface-variant hover:text-on-surface"
+        :aria-label="collapsed ? 'Expand Muork' : 'Collapse Muork'"
+        @click="collapsed = !collapsed"
+      >
+        <FeatherIcon :name="collapsed ? 'chevron-up' : 'chevron-down'" class="h-4 w-4" />
+      </button>
       <button
         type="button"
         class="text-on-surface-variant hover:text-on-surface"
@@ -21,6 +33,8 @@
         <FeatherIcon name="x" class="h-4 w-4" />
       </button>
     </div>
+
+    <div v-show="!collapsed">
 
     <!-- Model download progress (shared state from @shared/assistant/models) -->
     <div v-if="assistant.status === 'downloading-model'" class="px-3 pt-2">
@@ -117,12 +131,56 @@
         <FeatherIcon name="arrow-up" class="h-4 w-4" />
       </button>
     </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
+
+// --- Draggable + collapsible window -----------------------------------------
+
+const collapsed = ref(false);
+const POS_KEY = "muorg-assistant-pos";
+const pos = ref({ x: 0, y: 0 });
+
+function clampPos(x: number, y: number): { x: number; y: number } {
+  const w = Math.min(380, window.innerWidth - 8);
+  const h = Math.min(window.innerHeight - 8, 80);
+  return {
+    x: Math.max(0, Math.min(x, window.innerWidth - w)),
+    y: Math.max(0, Math.min(y, window.innerHeight - h)),
+  };
+}
+
+onMounted(() => {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(POS_KEY) ?? "null") as { x: number; y: number } | null;
+    pos.value = stored
+      ? clampPos(stored.x, stored.y)
+      : clampPos(window.innerWidth - 400, window.innerHeight - 480);
+  } catch {
+    pos.value = clampPos(window.innerWidth - 400, window.innerHeight - 480);
+  }
+});
+
+function onHeaderPointerDown(e: PointerEvent): void {
+  if ((e.target as HTMLElement).closest("button")) return;
+  const dx = e.clientX - pos.value.x;
+  const dy = e.clientY - pos.value.y;
+  function onMove(ev: PointerEvent): void {
+    pos.value = clampPos(ev.clientX - dx, ev.clientY - dy);
+  }
+  function onUp(): void {
+    window.removeEventListener("pointermove", onMove);
+    try {
+      window.localStorage.setItem(POS_KEY, JSON.stringify(pos.value));
+    } catch { /* ignore */ }
+  }
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp, { once: true });
+}
 import { useAssistantStore, EXAMPLE_PROMPTS } from "../stores/assistant";
 import { modelProgress } from "@shared/assistant/models";
 import { showToast } from "../state/toast";
