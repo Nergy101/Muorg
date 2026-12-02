@@ -42,11 +42,62 @@ export interface AssistantMessage {
   openQueue?: boolean;
 }
 
-export const EXAMPLE_PROMPTS = [
-  "Play <song title> by <artist>",
-  "Play the album <album name>",
+/** Fixed examples of things the assistant can do beyond library lookups. */
+const CAPABILITY_PROMPTS = [
+  "Open settings",
+  "Open the queue",
+  "Open playlists",
   "Shuffle my library",
+  "Pause",
+  "Next track",
 ];
+
+function pickRandom<T>(arr: readonly T[], n: number): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy.slice(0, Math.min(n, copy.length));
+}
+
+/** Builds the chat's starter chips: real picks from the user's library
+ *  (random tracks, an album, an artist, a playlist, a genre) followed by
+ *  fixed capability examples. Called lazily by the `examplePrompts` getter. */
+function buildExamplePrompts(): string[] {
+  const catalog = useCatalogStore();
+  const playlistStore = usePlaylistStore();
+  const tracks = catalog.tracks;
+  const prompts: string[] = [];
+
+  for (const t of pickRandom(tracks.filter((t) => t.title), 2)) {
+    prompts.push(t.artist ? `Play "${t.title}" by ${t.artist}` : `Play "${t.title}"`);
+  }
+
+  const albums = new Map<string, CatalogTrack[]>();
+  for (const t of tracks) {
+    if (!t.album) continue;
+    const key = albumKey(t);
+    const list = albums.get(key) ?? [];
+    list.push(t);
+    albums.set(key, list);
+  }
+  const album = pickRandom([...albums.values()], 1)[0];
+  if (album) prompts.push(`Play the album "${album[0].album}"`);
+
+  const artists = [...new Set(tracks.map((t) => t.artist ?? t.album_artist).filter((a): a is string => !!a))];
+  const artist = pickRandom(artists, 1)[0];
+  if (artist) prompts.push(`Play everything by ${artist}`);
+
+  const pl = pickRandom(playlistStore.playlists, 1)[0];
+  if (pl) prompts.push(`Open the playlist "${pl.name}"`);
+
+  const genres = [...new Set(tracks.map((t) => t.genre?.trim()).filter((g): g is string => !!g))];
+  const genre = pickRandom(genres, 1)[0];
+  if (genre) prompts.push(`Play some ${genre}`);
+
+  return [...prompts, ...CAPABILITY_PROMPTS];
+}
 
 /**
  * The Needle assistant (Settings → Labs → Enable AI features → Needle).
@@ -61,11 +112,19 @@ export const useAssistantStore = defineStore("assistant", {
     thinking: false,
     input: "",
     status: "idle" as EngineStatus,
+    /** Cached starter chips; null = regenerate (fresh random library picks). */
+    examples: null as string[] | null,
   }),
   getters: {
     enabled(): boolean {
       const s = useSettingsStore();
       return s.labsAiEnabled && s.labsNeedleEnabled;
+    },
+    /** Starter chips for an empty chat — real library picks plus capability
+     *  examples, regenerated each time the chat starts fresh. */
+    examplePrompts(): string[] {
+      if (!this.examples) this.examples = buildExamplePrompts();
+      return this.examples;
     },
   },
   actions: {
@@ -77,17 +136,20 @@ export const useAssistantStore = defineStore("assistant", {
     toggle() {
       if (!this.enabled) return;
       this.open = !this.open;
+      if (this.open) this.examples = null;
     },
     /** Clears the conversation without closing the window (header restart icon). */
     clear() {
       this.messages = [];
       this.input = "";
+      this.examples = null;
     },
     /** Closing the window also clears the conversation — next open starts fresh. */
     close() {
       this.open = false;
       this.messages = [];
       this.input = "";
+      this.examples = null;
     },
     /** Builds an album-grid item from the album's tracks for the chat card. */
     albumItem(name: string, tracks: CatalogTrack[]): AlbumGridItem {

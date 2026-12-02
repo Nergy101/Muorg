@@ -226,6 +226,16 @@ export const PAGE_NAMES = [
   "home", "library", "albums", "list", "artists", "search", "playlists", "queue", "player", "settings", "reports", "stats",
 ];
 
+/** Strips navigation phrasing ("go to", "take me to", "open the … page") so
+ *  queries like "go to settings" or "show me the queue page" still match the
+ *  bare page name. Only used for page lookup, never for playlist names. */
+function normalizePageQuery(name: string): string {
+  return norm(name)
+    .replace(/^(please\s+)?(go to|take me to|bring me to|navigate to|nav to|switch to|open|show me|show|go)\s+(the\s+)?/i, "")
+    .replace(/\s+(page|screen|tab|view)$/i, "")
+    .trim();
+}
+
 /** Ranks playlists by name match. */
 export function matchPlaylists(
   name: string,
@@ -385,7 +395,8 @@ export function resolveToolCall(call: AssistantToolCall, ctx: { tracks: CatalogT
           playlistOptions: ranked.slice(0, 5).map((p) => ({ id: p.id, name: p.name })),
         };
       }
-      const rankedPages = PAGE_NAMES.map((p) => ({ name: p, score: scoreText(name, p) }))
+      const pageName = normalizePageQuery(name);
+      const rankedPages = PAGE_NAMES.map((p) => ({ name: p, score: scoreText(pageName, p) }))
         .filter((p) => p.score > 0)
         .sort((a, b) => b.score - a.score);
       const topPage = rankedPages[0];

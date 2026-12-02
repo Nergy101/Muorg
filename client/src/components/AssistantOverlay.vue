@@ -62,7 +62,7 @@
     <div ref="scrollEl" class="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-2">
       <div v-if="assistant.messages.length === 0" class="flex flex-wrap gap-2 py-1">
         <button
-          v-for="prompt in EXAMPLE_PROMPTS"
+          v-for="prompt in assistant.examplePrompts"
           :key="prompt"
           type="button"
           class="rounded-full bg-surface-container px-3 py-1.5 text-xs text-on-surface hover:bg-surface-variant"
@@ -299,7 +299,7 @@ function onHeaderPointerDown(e: PointerEvent): void {
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp, { once: true });
 }
-import { useAssistantStore, EXAMPLE_PROMPTS, type AssistantMessage } from "../stores/assistant";
+import { useAssistantStore, type AssistantMessage } from "../stores/assistant";
 import { useSettingsStore } from "../stores/settings";
 import { useCatalogStore } from "../stores/catalog";
 import { usePlaylistStore } from "../stores/playlists";

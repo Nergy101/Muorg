@@ -229,4 +229,20 @@ describe("expandToolCalls", () => {
     expect(queue?.kind).toBe("open_page");
     if (queue?.kind === "open_page") expect(queue.route).toBe("queue");
   });
+
+  it("resolves navigation phrasings ('go to settings', 'go home', 'take me to the queue page') as page opens", () => {
+    const cases: [string, string][] = [
+      ["go to settings", "settings"],
+      ["Go home", "home"],
+      ["take me to the queue", "queue"],
+      ["open the settings page", "settings"],
+      ["show me playlists", "playlists"],
+      ["navigate to stats", "stats"],
+    ];
+    for (const [query, route] of cases) {
+      const action = pickBestAction([{ name: "open", arguments: { name: query } }], { tracks: library });
+      expect(action?.kind).toBe("open_page");
+      if (action?.kind === "open_page") expect(action.route).toBe(route);
+    }
+  });
 });

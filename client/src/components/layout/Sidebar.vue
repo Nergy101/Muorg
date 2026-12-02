@@ -279,11 +279,13 @@ onMounted(async () => {
                   <PlaylistIcon :icon="pl.icon" />
                 </span>
                 <span class="min-w-0 flex-1 truncate">{{ pl.name }}</span>
-                <EqualizerBars
-                  v-if="playingPlaylistIds.has(pl.id)"
-                  class="shrink-0 text-[#8ab55a]"
-                  :paused="!isPlayingNow"
-                />
+                <span class="flex w-[15px] shrink-0 items-center justify-end">
+                  <EqualizerBars
+                    v-if="playingPlaylistIds.has(pl.id)"
+                    class="text-[#8ab55a]"
+                    :paused="!isPlayingNow"
+                  />
+                </span>
               </button>
             </template>
             <!-- Drop-slot line at the end of the section -->
