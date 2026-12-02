@@ -313,10 +313,18 @@ export const useAssistantStore = defineStore("assistant", {
       );
       await this.execute(action);
     },
-    /** Track ids of a playlist in saved order, via the id-list endpoint with
-     *  the entries endpoint as fallback (catalog.tracks only holds streamed
-     *  pages, so resolving to track objects is not reliable). */
+    /** Track ids of a playlist in saved order. Smart playlists are computed
+     *  client-side (the server track endpoints return nothing for them), so
+     *  those go through the smart-playlist endpoint — same as the sidebar.
+     *  Regular playlists use the id-list endpoint with the entries endpoint
+     *  as fallback. */
     async playlistTrackIds(id: number): Promise<number[]> {
+      const playlistStore = usePlaylistStore();
+      const pl = playlistStore.playlists.find((p) => p.id === id);
+      if (pl?.smart_rules) {
+        const smartIds = await playlistStore.getSmartPlaylistTrackIds(id);
+        if (smartIds.length) return smartIds;
+      }
       const ids = await getPlaylistTracks(id);
       if (ids.length) return ids;
       const entries = await getPlaylistEntries(id);
