@@ -1,5 +1,10 @@
 # Plan: AI "sparkle" assistant in the search bar (Needle 3, on-device)
 
+> Scope: **web client (`web-client/`) and desktop client (`client/`)** only.
+> The Android client is deliberately untouched for now — on-device model
+> support there (Whistle/Needle via the Cactus Android artifacts) will be
+> investigated separately.
+
 Goal: a sparkle icon on the right of the library search bar opens a small
 overlay chat window with example prompts ("Play <song> by <artist>"); Needle 3
 runs **on-device in the browser** (Cactus Compute, WebAssembly/WebGPU via their
