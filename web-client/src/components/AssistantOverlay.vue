@@ -74,6 +74,10 @@
           <p v-if="m.confidence != null" class="pt-0.5 text-body-sm text-on-surface-variant">
             confidence {{ Math.round(m.confidence * 100) }}%
           </p>
+          <!-- Album card for "playing album" actions (obeys appearance settings) -->
+          <div v-if="m.album" class="mt-2 w-40">
+            <AlbumCard :item="m.album" mode="grid" />
+          </div>
           <button
             v-if="m.error"
             type="button"
@@ -132,6 +136,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import MageIcon from "./MageIcon.vue";
+import AlbumCard from "./AlbumCard.vue";
 import { useAssistantStore, EXAMPLE_PROMPTS } from "../stores/assistant";
 import { modelProgress } from "@shared/assistant/models";
 import { showToast } from "../composables/useToast";

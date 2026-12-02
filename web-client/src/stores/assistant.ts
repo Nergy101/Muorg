@@ -1,11 +1,11 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
-import type { CatalogTrack } from "../types";
+import type { AlbumGridItem, CatalogTrack } from "../types";
 import { useSettingsStore } from "./settings";
 import { useLibraryStore } from "./library";
 import { usePlayerStore } from "./player";
 import { completeWithNeedle, onEngineStatus, type ChatMessage, type EngineStatus } from "@shared/assistant/engine";
-import { ASSISTANT_TOOLS, SYSTEM_PROMPT, resolveToolCall } from "@shared/assistant/tools";
+import { ASSISTANT_TOOLS, SYSTEM_PROMPT, albumKey, resolveToolCall } from "@shared/assistant/tools";
 
 export interface AssistantMessage {
   role: "user" | "assistant";
@@ -18,6 +18,8 @@ export interface AssistantMessage {
   action?: boolean;
   /** The engine's confidence for this reply (0–1), if it reported one. */
   confidence?: number;
+  /** Album card to show for a "playing album" action. */
+  album?: AlbumGridItem;
 }
 
 export const EXAMPLE_PROMPTS = [
@@ -51,8 +53,28 @@ export const useAssistantStore = defineStore("assistant", () => {
     open.value = !open.value;
   }
 
+  /** Closing the window also clears the conversation — next open starts fresh. */
   function close(): void {
     open.value = false;
+    messages.value = [];
+    input.value = "";
+  }
+
+  /** Builds an album-grid item from the album's tracks (cover/year from the
+   *  first track that has them), for the album card in the chat. */
+  function albumItem(name: string, tracks: CatalogTrack[]): AlbumGridItem {
+    const withCover = tracks.find((t) => t.has_cover) ?? tracks[0];
+    return {
+      key: albumKey(tracks[0]),
+      album: name,
+      albumArtist: tracks[0].album_artist ?? "",
+      year: tracks[0].year ?? null,
+      trackCount: tracks.length,
+      totalDurationSecs: tracks.reduce((a, t) => a + (t.duration_secs ?? 0), 0),
+      coverTrackId: withCover?.id ?? null,
+      hasCover: tracks.some((t) => t.has_cover),
+      trackIds: tracks.map((t) => t.id),
+    };
   }
 
   /** Sends a user message to Needle and appends the assistant's reply. */
@@ -98,6 +120,15 @@ export const useAssistantStore = defineStore("assistant", () => {
         messages.value.push({ role: "assistant", text: action.reply, action: true, confidence });
         break;
       case "play_album":
+        await player.playTrack(action.queue[0], action.queue);
+        messages.value.push({
+          role: "assistant",
+          text: action.reply,
+          action: true,
+          confidence,
+          album: albumItem(action.album, action.queue),
+        });
+        break;
       case "play_artist":
       case "shuffle_all": {
         const first = action.queue[0];

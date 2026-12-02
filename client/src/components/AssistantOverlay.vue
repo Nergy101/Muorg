@@ -80,6 +80,10 @@
           <p v-if="m.confidence != null" class="pt-0.5 text-xs text-on-surface-variant">
             confidence {{ Math.round(m.confidence * 100) }}%
           </p>
+          <!-- Album card for "playing album" actions (obeys appearance settings) -->
+          <div v-if="m.album" class="mt-2 w-40">
+            <AlbumGridCard :album="m.album" />
+          </div>
           <button
             v-if="m.error"
             type="button"
@@ -138,6 +142,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
+import AlbumGridCard from "./library/AlbumGridCard.vue";
 
 // --- Draggable + collapsible window -----------------------------------------
 

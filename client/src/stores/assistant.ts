@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import type { CatalogTrack } from "@shared/api";
+import type { AlbumGridItem } from "../components/library/AlbumGridView.vue";
 import { useSettingsStore } from "./settings";
 import { useCatalogStore } from "./catalog";
 import {
@@ -8,7 +9,7 @@ import {
   type ChatMessage,
   type EngineStatus,
 } from "@shared/assistant/engine";
-import { ASSISTANT_TOOLS, SYSTEM_PROMPT, resolveToolCall } from "@shared/assistant/tools";
+import { ASSISTANT_TOOLS, SYSTEM_PROMPT, albumKey, resolveToolCall } from "@shared/assistant/tools";
 
 export interface AssistantMessage {
   role: "user" | "assistant";
@@ -21,6 +22,8 @@ export interface AssistantMessage {
   action?: boolean;
   /** The engine's confidence for this reply (0–1), if it reported one. */
   confidence?: number;
+  /** Album card to show for a "playing album" action. */
+  album?: AlbumGridItem;
 }
 
 export const EXAMPLE_PROMPTS = [
@@ -59,8 +62,26 @@ export const useAssistantStore = defineStore("assistant", {
       if (!this.enabled) return;
       this.open = !this.open;
     },
+    /** Closing the window also clears the conversation — next open starts fresh. */
     close() {
       this.open = false;
+      this.messages = [];
+      this.input = "";
+    },
+    /** Builds an album-grid item from the album's tracks for the chat card. */
+    albumItem(name: string, tracks: CatalogTrack[]): AlbumGridItem {
+      const withCover = tracks.find((t) => t.has_cover) ?? tracks[0];
+      return {
+        key: albumKey(tracks[0]),
+        album: name,
+        albumArtist: tracks[0].album_artist ?? "",
+        year: tracks[0].year ?? null,
+        trackCount: tracks.length,
+        totalDurationSecs: tracks.reduce((a, t) => a + (t.duration_secs ?? 0), 0),
+        coverPath: withCover?.path ?? "",
+        hasCover: tracks.some((t) => t.has_cover),
+        trackIds: tracks.map((t) => t.id),
+      };
     },
     useExample(prompt: string) {
       this.input = prompt;
@@ -106,7 +127,20 @@ export const useAssistantStore = defineStore("assistant", {
           catalog.setPlayRequestTrackId(action.track.id);
           this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });
           break;
-        case "play_album":
+        case "play_album": {
+          const ids = action.queue.map((t) => t.id);
+          catalog.setQueueFromContext(ids);
+          catalog.setSelection([ids[0]]);
+          catalog.setPlayRequestTrackId(ids[0]);
+          this.messages.push({
+            role: "assistant",
+            text: action.reply,
+            action: true,
+            confidence,
+            album: this.albumItem(action.album, action.queue),
+          });
+          break;
+        }
         case "play_artist": {
           const ids = action.queue.map((t) => t.id);
           catalog.setQueueFromContext(ids);
