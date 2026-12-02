@@ -67,10 +67,15 @@ async function loadEngine(): Promise<NeedleEngine> {
     throw new Error("Cactus engine did not initialize");
   }
   setStatus("downloading-model");
-  const modelBytes = await ensureModelDownloaded("needle");
-  const engine = (await cactus.load(modelBytes)) as NeedleEngine;
-  setStatus("ready");
-  return engine;
+  try {
+    const modelBytes = await ensureModelDownloaded("needle");
+    const engine = (await cactus.load(modelBytes)) as NeedleEngine;
+    setStatus("ready");
+    return engine;
+  } catch (err) {
+    setStatus("error");
+    throw err;
+  }
 }
 
 /**

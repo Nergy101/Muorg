@@ -11,7 +11,8 @@
  * when wiring this up — see docs/ai-sparkle-plan.md open questions.
  */
 
-export const ENGINE_URL = "https://cactuscompute.com/web/cactus.js";
+export const ENGINE_URL =
+  "https://huggingface.co/Cactus-Compute/cactus/resolve/main/releases/4.2.2/wasm/cactus.js";
 
 interface CactusGlobal {
   load(model: ArrayBuffer): Promise<unknown>;

@@ -23,13 +23,13 @@ export const LABS_MODELS: Record<
 > = {
   needle: {
     label: "Needle",
-    url: "https://cactuscompute.com/models/needle3.cact",
+    url: "https://huggingface.co/Cactus-Compute/needle3/resolve/main/needle3.cact",
     cacheName: "muorg-needle-model",
-    approxSize: "~20–35 MB",
+    approxSize: "~35 MB",
   },
   whistle: {
     label: "Whistle",
-    url: "https://cactuscompute.com/models/whistle.cact",
+    url: "https://huggingface.co/Cactus-Compute/whistle/resolve/main/whistle.cact",
     cacheName: "muorg-whistle-model",
     approxSize: "~17 MB",
   },
@@ -58,12 +58,19 @@ export async function ensureModelDownloaded(id: LabsModelId): Promise<ArrayBuffe
   }
   modelStatus[id] = "downloading";
   modelProgress[id] = 0;
-  const buf = await downloadCached(LABS_MODELS[id].url, LABS_MODELS[id].cacheName, (f) => {
-    modelProgress[id] = f;
-  });
-  modelStatus[id] = "downloaded";
-  modelProgress[id] = 1;
-  return buf;
+  try {
+    const buf = await downloadCached(LABS_MODELS[id].url, LABS_MODELS[id].cacheName, (f) => {
+      modelProgress[id] = f;
+    });
+    modelStatus[id] = "downloaded";
+    modelProgress[id] = 1;
+    return buf;
+  } catch (err) {
+    // Failed (e.g. 404/offline): reset so the UI doesn't hang at 0%.
+    modelStatus[id] = "not-downloaded";
+    modelProgress[id] = 0;
+    throw err;
+  }
 }
 
 /** Deletes the model file from the device cache and drops the loaded engine. */
