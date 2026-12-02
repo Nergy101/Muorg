@@ -45,7 +45,7 @@
 
     <div v-show="!collapsed" class="flex min-h-0 flex-1 flex-col">
     <!-- Model download progress (shared state from @shared/assistant/models) -->
-    <div v-if="assistant.status === 'downloading-model'" class="px-3 pt-2">
+    <div v-if="assistant.status === 'downloading-model' && modelStatus.needle === 'downloading'" class="px-3 pt-2">
       <div class="h-1.5 w-full overflow-hidden rounded-full bg-surface-variant">
         <div
           class="h-full rounded-full bg-primary transition-[width]"
@@ -178,7 +178,7 @@ import MageIcon from "./MageIcon.vue";
 import AlbumCard from "./AlbumCard.vue";
 import { useAssistantStore, EXAMPLE_PROMPTS } from "../stores/assistant";
 import { useLibraryStore } from "../stores/library";
-import { modelProgress } from "@shared/assistant/models";
+import { modelProgress, modelStatus } from "@shared/assistant/models";
 import { showToast } from "../composables/useToast";
 
 async function copyError(text: string): Promise<void> {
@@ -255,7 +255,9 @@ const statusLabel = computed(() => {
     case "loading-engine":
       return "Loading AI engine…";
     case "downloading-model":
-      return "Downloading Needle model (~20–35 MB, once)…";
+      return "Downloading Needle model (~35 MB, once)…";
+    case "loading-model":
+      return "Loading Needle model…";
     case "ready":
       return "On-device · Needle";
     case "error":

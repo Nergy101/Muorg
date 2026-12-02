@@ -34,7 +34,7 @@ export interface CompletionResult {
   confidence?: number;
 }
 
-export type EngineStatus = "idle" | "loading-engine" | "downloading-model" | "ready" | "error";
+export type EngineStatus = "idle" | "loading-engine" | "downloading-model" | "loading-model" | "ready" | "error";
 
 /** Output buffer for cactus_complete (plenty for a short reply + tool calls). */
 const OUT_CAPACITY = 64 * 1024;
@@ -137,7 +137,6 @@ async function loadEngine(): Promise<NeedleEngine> {
   setStatus("loading-engine");
   try {
     const mod = await createCactusEngine();
-    setStatus("downloading-model");
     const load = mod.cwrap("cactus_load", "number", ["number", "number"]) as (ptr: number, n: bigint) => number;
     const lastError = mod.cwrap("cactus_last_error", "string", []) as () => string;
     // Copy the model into WASM memory via _malloc — cwrap's "array" arg would
@@ -146,7 +145,10 @@ async function loadEngine(): Promise<NeedleEngine> {
     // the cached file may be corrupt: drop it, re-download, retry once.
     for (let attempt = 0; attempt < 2; attempt++) {
       if (attempt === 1) await removeModelFromDevice("needle");
+      setStatus("downloading-model");
       const modelBytes = await ensureModelDownloaded("needle");
+      // Download done (or cache hit) — parsing 35 MB into WASM takes a moment.
+      setStatus("loading-model");
       const modelPtr = mod._malloc(modelBytes.byteLength);
       try {
         mod.HEAPU8.set(new Uint8Array(modelBytes), modelPtr);
