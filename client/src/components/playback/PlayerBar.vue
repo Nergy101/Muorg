@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { registerPlayerAudioElement } from "../../state/playerControls";
 import { storeToRefs } from "pinia";
 import { useCatalogStore } from "../../stores/catalog";
 import { useSettingsStore } from "../../stores/settings";
@@ -105,6 +106,8 @@ const canPlayPrevious = computed(() => {
 });
 
 const audioRef = ref<HTMLAudioElement | null>(null);
+// Register the element so the Muork assistant can control playback.
+watch(audioRef, (el) => registerPlayerAudioElement(el), { immediate: true });
 const audioElementKey = ref(0);
 const isPlaying = ref(false);
 // Mirror to module state so the library table can animate the playing row.

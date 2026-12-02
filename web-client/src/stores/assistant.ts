@@ -4,6 +4,8 @@ import type { AlbumGridItem, CatalogTrack } from "../types";
 import { useSettingsStore } from "./settings";
 import { useLibraryStore } from "./library";
 import { usePlayerStore } from "./player";
+import { usePlaylistStore } from "./playlists";
+import { useRouter } from "vue-router";
 import { completeWithNeedle, onEngineStatus, type ChatMessage, type EngineStatus } from "@shared/assistant/engine";
 import { ASSISTANT_TOOLS, SYSTEM_PROMPT, albumKey, resolveToolCall } from "@shared/assistant/tools";
 
@@ -22,6 +24,8 @@ export interface AssistantMessage {
   album?: AlbumGridItem;
   /** Genre choices for a "did you mean…" genre reply. */
   genreOptions?: string[];
+  /** Playlist choices for a "did you mean…" playlist reply. */
+  playlistOptions?: { id: number; name: string }[];
 }
 
 export const EXAMPLE_PROMPTS = [
@@ -38,6 +42,7 @@ export const EXAMPLE_PROMPTS = [
  */
 export const useAssistantStore = defineStore("assistant", () => {
   const settings = useSettingsStore();
+  const router = useRouter();
 
   const enabled = computed(() => settings.labsAiEnabled && settings.labsNeedleEnabled);
   const open = ref(false);
@@ -97,7 +102,7 @@ export const useAssistantStore = defineStore("assistant", () => {
       // Only execute when the model is confident — low-confidence calls land
       // in suppressed_calls and must become a text reply instead.
       if (call && (result.confidence ?? 1) >= 0.5) {
-        const action = resolveToolCall(call, useLibraryStore().tracks);
+        const action = resolveToolCall(call, { tracks: useLibraryStore().tracks, playlists: usePlaylistStore().playlists });
         await execute(action, result.confidence);
       } else {
         messages.value.push({ role: "assistant", text: result.text.trim() || "I'm not sure how to help with that.", confidence: result.confidence });
@@ -151,6 +156,26 @@ export const useAssistantStore = defineStore("assistant", () => {
         player.startShuffleAll(action.queue);
         messages.value.push({ role: "assistant", text: action.reply, action: true, confidence });
         break;
+      case "control": {
+        const p = player;
+        if (action.command === "pause" && p.isPlaying) p.playPause();
+        else if (action.command === "resume" && !p.isPlaying) p.playPause();
+        else if (action.command === "stop") {
+          if (p.isPlaying) p.playPause();
+          await p.seekTo(0);
+        } else if (action.command === "next") p.skipNext();
+        else if (action.command === "previous") p.skipPrevious();
+        messages.value.push({ role: "assistant", text: action.reply, action: true, confidence });
+        break;
+      }
+      case "open_page":
+        void router.push({ name: action.route });
+        messages.value.push({ role: "assistant", text: action.reply, action: true, confidence });
+        break;
+      case "open_playlist":
+        void router.push({ name: "playlist", params: { id: action.playlistId } });
+        messages.value.push({ role: "assistant", text: action.reply, action: true, confidence });
+        break;
       case "ambiguous":
         messages.value.push({
           role: "assistant",
@@ -158,6 +183,7 @@ export const useAssistantStore = defineStore("assistant", () => {
           candidates: action.candidates,
           album: action.album ? albumItem(action.album.name, action.album.tracks) : undefined,
           genreOptions: action.genreOptions,
+          playlistOptions: action.playlistOptions,
         });
         break;
       case "no_match":
@@ -168,8 +194,14 @@ export const useAssistantStore = defineStore("assistant", () => {
 
   /** Plays a genre tapped from a genre "did you mean" list (shuffled). */
   async function playGenre(name: string): Promise<void> {
-    const action = resolveToolCall({ name: "play_genre", arguments: { name } }, useLibraryStore().tracks);
+    const action = resolveToolCall({ name: "play_genre", arguments: { name } }, { tracks: useLibraryStore().tracks });
     await execute(action);
+  }
+
+  /** Opens a playlist tapped from a playlist "did you mean" list. */
+  async function openPlaylist(opt: { id: number; name: string }): Promise<void> {
+    void router.push({ name: "playlist", params: { id: opt.id } });
+    messages.value.push({ role: "assistant", text: `Opening “${opt.name}”.`, action: true });
   }
 
   /** Plays a track tapped from an ambiguity candidate list. */
@@ -187,5 +219,5 @@ export const useAssistantStore = defineStore("assistant", () => {
     input.value = prompt;
   }
 
-  return { enabled, open, messages, status, thinking, input, toggle, close, send, playCandidate, playGenre, useExample };
+  return { enabled, open, messages, status, thinking, input, toggle, close, send, playCandidate, playGenre, openPlaylist, useExample };
 });

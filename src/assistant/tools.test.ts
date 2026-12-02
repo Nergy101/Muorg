@@ -51,57 +51,57 @@ describe("resolveToolCall", () => {
   it("auto-plays a confident track match", () => {
     const action = resolveToolCall(
       { name: "play_track", arguments: { title: "So What", artist: "Miles Davis" } },
-      library,
+      { tracks: library },
     );
     expect(action.kind).toBe("play_track");
     if (action.kind === "play_track") expect(action.track.id).toBe(2);
   });
 
   it("asks for disambiguation when two tracks share a title", () => {
-    const action = resolveToolCall({ name: "play_track", arguments: { title: "Blue in Green" } }, library);
+    const action = resolveToolCall({ name: "play_track", arguments: { title: "Blue in Green" } }, { tracks: library });
     expect(action.kind).toBe("ambiguous");
     if (action.kind === "ambiguous") expect(action.candidates.length).toBe(2);
   });
 
   it("plays a confident album match as a queue", () => {
-    const action = resolveToolCall({ name: "play_album", arguments: { name: "Kind of Blue" } }, library);
+    const action = resolveToolCall({ name: "play_album", arguments: { name: "Kind of Blue" } }, { tracks: library });
     expect(action.kind).toBe("play_album");
     if (action.kind === "play_album") expect(action.queue.map((t) => t.id)).toEqual([2, 1]);
   });
 
   it("plays a confident artist match", () => {
-    const action = resolveToolCall({ name: "play_artist", arguments: { name: "Bill Evans" } }, library);
+    const action = resolveToolCall({ name: "play_artist", arguments: { name: "Bill Evans" } }, { tracks: library });
     expect(action.kind).toBe("play_artist");
   });
 
   it("shuffles everything", () => {
-    const action = resolveToolCall({ name: "shuffle_all", arguments: {} }, library);
+    const action = resolveToolCall({ name: "shuffle_all", arguments: {} }, { tracks: library });
     expect(action.kind).toBe("shuffle_all");
     if (action.kind === "shuffle_all") expect(action.queue.length).toBe(8);
   });
 
   it("asks when an album name is ambiguous across artists", () => {
-    const action = resolveToolCall({ name: "play_album", arguments: { name: "Greatest Hits" } }, library);
+    const action = resolveToolCall({ name: "play_album", arguments: { name: "Greatest Hits" } }, { tracks: library });
     expect(action.kind).toBe("ambiguous");
   });
 
   it("resolves 'play <album> from <artist>' via the artist hint", () => {
     const action = resolveToolCall(
       { name: "play_album", arguments: { name: "Greatest Hits", artist: "ABBA" } },
-      library,
+      { tracks: library },
     );
     expect(action.kind).toBe("play_album");
     if (action.kind === "play_album") expect(action.queue.map((t) => t.id)).toEqual([5]);
   });
 
   it("shuffles an album ('shuffle <album>')", () => {
-    const action = resolveToolCall({ name: "shuffle_album", arguments: { name: "Kind of Blue" } }, library);
+    const action = resolveToolCall({ name: "shuffle_album", arguments: { name: "Kind of Blue" } }, { tracks: library });
     expect(action.kind).toBe("shuffle_album");
     if (action.kind === "shuffle_album") expect(action.queue.map((t) => t.id)).toEqual([2, 1]);
   });
 
   it("shuffles an artist ('shuffle <artist>')", () => {
-    const action = resolveToolCall({ name: "shuffle_artist", arguments: { name: "Miles Davis" } }, library);
+    const action = resolveToolCall({ name: "shuffle_artist", arguments: { name: "Miles Davis" } }, { tracks: library });
     expect(action.kind).toBe("shuffle_artist");
     if (action.kind === "shuffle_artist") expect(action.queue.length).toBe(2);
   });
@@ -109,14 +109,14 @@ describe("resolveToolCall", () => {
   it("plays a track with artist hint ('play <track> from <artist>')", () => {
     const action = resolveToolCall(
       { name: "play_track", arguments: { title: "Blue in Green", artist: "Bill Evans" } },
-      library,
+      { tracks: library },
     );
     expect(action.kind).toBe("play_track");
     if (action.kind === "play_track") expect(action.track.id).toBe(3);
   });
 
   it("shuffles an exact genre match ('play Metalcore')", () => {
-    const action = resolveToolCall({ name: "play_genre", arguments: { name: "Metalcore" } }, library);
+    const action = resolveToolCall({ name: "play_genre", arguments: { name: "Metalcore" } }, { tracks: library });
     expect(action.kind).toBe("shuffle_genre");
     if (action.kind === "shuffle_genre") {
       expect(action.genre).toBe("metalcore");
@@ -125,18 +125,44 @@ describe("resolveToolCall", () => {
   });
 
   it("asks 'did you mean' with genre options when no exact genre match", () => {
-    const action = resolveToolCall({ name: "play_genre", arguments: { name: "punk" } }, library);
+    const action = resolveToolCall({ name: "play_genre", arguments: { name: "punk" } }, { tracks: library });
     expect(action.kind).toBe("ambiguous");
     if (action.kind === "ambiguous") expect(action.genreOptions).toContain("punk rock");
   });
 
   it("reports no match for unknown genres", () => {
-    const action = resolveToolCall({ name: "play_genre", arguments: { name: "zworg" } }, library);
+    const action = resolveToolCall({ name: "play_genre", arguments: { name: "zworg" } }, { tracks: library });
     expect(action.kind).toBe("no_match");
   });
 
+  it("maps playback controls", () => {
+    expect(resolveToolCall({ name: "pause", arguments: {} }, { tracks: library }).kind).toBe("control");
+    const next = resolveToolCall({ name: "next_track", arguments: {} }, { tracks: library });
+    expect(next.kind === "control" && next.command).toBe("next");
+    expect(resolveToolCall({ name: "stop", arguments: {} }, { tracks: library }).kind).toBe("control");
+  });
+
+  it("opens a known page", () => {
+    const action = resolveToolCall({ name: "open", arguments: { name: "settings" } }, { tracks: library });
+    expect(action.kind).toBe("open_page");
+    if (action.kind === "open_page") expect(action.route).toBe("settings");
+  });
+
+  it("opens a playlist by name, or asks when ambiguous", () => {
+    const playlists = [
+      { id: 1, name: "Favorites" },
+      { id: 2, name: "Workout Mix" },
+      { id: 3, name: "Workout Mix 2" },
+    ];
+    const exact = resolveToolCall({ name: "open", arguments: { name: "Workout Mix", kind: "playlist" } }, { tracks: library, playlists });
+    expect(exact.kind).toBe("open_playlist");
+    if (exact.kind === "open_playlist") expect(exact.playlistId).toBe(2);
+    const fuzzy = resolveToolCall({ name: "open", arguments: { name: "workout", kind: "playlist" } }, { tracks: library, playlists });
+    expect(fuzzy.kind).toBe("ambiguous");
+  });
+
   it("reports no match for unknown titles", () => {
-    const action = resolveToolCall({ name: "play_track", arguments: { title: "zzz-no-such-song" } }, library);
+    const action = resolveToolCall({ name: "play_track", arguments: { title: "zzz-no-such-song" } }, { tracks: library });
     expect(action.kind).toBe("no_match");
   });
 });

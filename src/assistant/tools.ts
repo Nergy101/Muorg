@@ -81,6 +81,43 @@ export const ASSISTANT_TOOLS: ToolSchema[] = [
     parameters: { type: "object", properties: {} },
   },
   {
+    name: "pause",
+    description: "Pause playback.",
+    parameters: { type: "object", properties: {} },
+  },
+  {
+    name: "resume",
+    description: "Continue/resume playback.",
+    parameters: { type: "object", properties: {} },
+  },
+  {
+    name: "stop",
+    description: "Stop playback and reset to the start of the track.",
+    parameters: { type: "object", properties: {} },
+  },
+  {
+    name: "next_track",
+    description: "Skip to the next track.",
+    parameters: { type: "object", properties: {} },
+  },
+  {
+    name: "previous_track",
+    description: "Go back to the previous track.",
+    parameters: { type: "object", properties: {} },
+  },
+  {
+    name: "open",
+    description: "Open a page (home, library, search, playlists, queue, player, settings) or a playlist by name.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Page or playlist name" },
+        kind: { type: "string", enum: ["page", "playlist"], description: "What to open; default page" },
+      },
+      required: ["name"],
+    },
+  },
+  {
     name: "play_genre",
     description: "Play a genre (e.g. Metalcore, Punk Rock) shuffled from the library.",
     parameters: {
@@ -184,6 +221,22 @@ export function matchArtists(name: string, tracks: CatalogTrack[]): { name: stri
     .sort((a, b) => b.score - a.score);
 }
 
+/** Page names Muork can open (union of web routes and desktop views). */
+export const PAGE_NAMES = [
+  "home", "library", "albums", "list", "artists", "search", "playlists", "queue", "player", "settings", "reports", "stats",
+];
+
+/** Ranks playlists by name match. */
+export function matchPlaylists(
+  name: string,
+  playlists: { id: number; name: string }[],
+): { id: number; name: string; score: number }[] {
+  return playlists
+    .map((pl) => ({ id: pl.id, name: pl.name, score: scoreText(name, pl.name) }))
+    .filter((p) => p.score > 0)
+    .sort((a, b) => b.score - a.score);
+}
+
 /** Ranks distinct genres by name match. */
 export function matchGenres(name: string, tracks: CatalogTrack[]): { name: string; tracks: CatalogTrack[]; score: number }[] {
   const groups = new Map<string, CatalogTrack[]>();
@@ -226,11 +279,15 @@ export type ResolvedAction =
   | { kind: "shuffle_album"; album: string; queue: CatalogTrack[]; reply: string }
   | { kind: "shuffle_artist"; artist: string; queue: CatalogTrack[]; reply: string }
   | { kind: "shuffle_genre"; genre: string; queue: CatalogTrack[]; reply: string }
-  | { kind: "ambiguous"; candidates: CatalogTrack[]; reply: string; album?: { name: string; tracks: CatalogTrack[] }; genreOptions?: string[] }
+  | { kind: "control"; command: "pause" | "resume" | "stop" | "next" | "previous"; reply: string }
+  | { kind: "open_page"; route: string; reply: string }
+  | { kind: "open_playlist"; playlistId: number; name: string; reply: string }
+  | { kind: "ambiguous"; candidates: CatalogTrack[]; reply: string; album?: { name: string; tracks: CatalogTrack[] }; genreOptions?: string[]; playlistOptions?: { id: number; name: string }[] }
   | { kind: "no_match"; reply: string };
 
 /** Turns a model tool call into a concrete, confidence-checked action. */
-export function resolveToolCall(call: AssistantToolCall, tracks: CatalogTrack[]): ResolvedAction {
+export function resolveToolCall(call: AssistantToolCall, ctx: { tracks: CatalogTrack[]; playlists?: { id: number; name: string }[] }): ResolvedAction {
+  const tracks = ctx.tracks;
   const args = call.arguments ?? {};
   switch (call.name) {
     case "play_track": {
@@ -299,6 +356,43 @@ export function resolveToolCall(call: AssistantToolCall, tracks: CatalogTrack[])
         reply: "Did you mean one of these genres?",
         genreOptions: ranked.slice(0, 5).map((g) => g.name),
       };
+    }
+    case "pause":
+      return { kind: "control", command: "pause", reply: "Paused." };
+    case "resume":
+      return { kind: "control", command: "resume", reply: "Resumed." };
+    case "stop":
+      return { kind: "control", command: "stop", reply: "Stopped." };
+    case "next_track":
+      return { kind: "control", command: "next", reply: "Next track." };
+    case "previous_track":
+      return { kind: "control", command: "previous", reply: "Previous track." };
+    case "open": {
+      const name = String(args.name ?? "");
+      const kind = args.kind === "playlist" ? "playlist" : "page";
+      if (kind === "playlist") {
+        const ranked = matchPlaylists(name, ctx.playlists ?? []);
+        const top = ranked[0];
+        if (!top) return { kind: "no_match", reply: `I couldn't find a playlist called “${name}”.` };
+        if (isConfident(top, ranked[1])) {
+          return { kind: "open_playlist", playlistId: top.id, name: top.name, reply: `Opening “${top.name}”.` };
+        }
+        return {
+          kind: "ambiguous",
+          candidates: [],
+          reply: "Did you mean one of these playlists?",
+          playlistOptions: ranked.slice(0, 5).map((p) => ({ id: p.id, name: p.name })),
+        };
+      }
+      const rankedPages = PAGE_NAMES.map((p) => ({ name: p, score: scoreText(name, p) }))
+        .filter((p) => p.score > 0)
+        .sort((a, b) => b.score - a.score);
+      const topPage = rankedPages[0];
+      if (!topPage) return { kind: "no_match", reply: `I don't know a page called “${name}”.` };
+      if (isConfident(topPage, rankedPages[1])) {
+        return { kind: "open_page", route: topPage.name, reply: `Opening ${topPage.name}.` };
+      }
+      return { kind: "no_match", reply: `I don't know a page called “${name}”. Try home, library, search, playlists, queue or settings.` };
     }
     case "shuffle_all": {
       if (tracks.length === 0) return { kind: "no_match", reply: "Your library is empty." };

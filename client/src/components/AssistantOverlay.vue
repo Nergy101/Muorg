@@ -106,6 +106,17 @@
               {{ g }}
             </button>
           </div>
+          <div v-if="m.playlistOptions?.length" class="mt-1 flex flex-wrap gap-1">
+            <button
+              v-for="pl in m.playlistOptions"
+              :key="pl.id"
+              type="button"
+              class="rounded-full bg-surface px-2.5 py-1 text-xs text-on-surface ring-1 ring-outline/10 lg:hover:opacity-80"
+              @click="assistant.openPlaylist(pl)"
+            >
+              {{ pl.name }}
+            </button>
+          </div>
           <div v-if="m.candidates?.length" class="mt-1 flex flex-col gap-1">
             <button
               v-for="c in m.candidates"

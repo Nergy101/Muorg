@@ -3,6 +3,11 @@ import type { CatalogTrack } from "@shared/api";
 import type { AlbumGridItem } from "../components/library/AlbumGridView.vue";
 import { useSettingsStore } from "./settings";
 import { useCatalogStore } from "./catalog";
+import { usePlaylistStore } from "./playlists";
+import { useSettingsStore as useDesktopSettings } from "./settings";
+import { navigate, type ViewName } from "../state/navigation";
+import { playerAudioEl } from "../state/playerControls";
+import { isPlayingNow } from "../state/playback";
 import {
   completeWithNeedle,
   onEngineStatus,
@@ -26,6 +31,8 @@ export interface AssistantMessage {
   album?: AlbumGridItem;
   /** Genre choices for a "did you mean…" genre reply. */
   genreOptions?: string[];
+  /** Playlist choices for a "did you mean…" playlist reply. */
+  playlistOptions?: { id: number; name: string }[];
 }
 
 export const EXAMPLE_PROMPTS = [
@@ -106,7 +113,7 @@ export const useAssistantStore = defineStore("assistant", {
         // in suppressed_calls and must become a text reply instead.
         if (call && (result.confidence ?? 1) >= 0.5) {
           const catalog = useCatalogStore();
-          await this.execute(resolveToolCall(call, catalog.tracks), result.confidence);
+          await this.execute(resolveToolCall(call, { tracks: catalog.tracks, playlists: usePlaylistStore().playlists }), result.confidence);
         } else {
           this.messages.push({ role: "assistant", text: result.text.trim() || "I'm not sure how to help with that.", confidence: result.confidence });
         }
@@ -168,6 +175,41 @@ export const useAssistantStore = defineStore("assistant", {
           catalog.startShuffleAll(action.queue);
           this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });
           break;
+        case "control": {
+          const el = playerAudioEl.value;
+          if (action.command === "pause" && isPlayingNow.value) {
+            el?.pause();
+            isPlayingNow.value = false;
+          } else if (action.command === "resume" && !isPlayingNow.value) {
+            void el?.play().catch(() => undefined);
+            isPlayingNow.value = true;
+          } else if (action.command === "stop") {
+            if (isPlayingNow.value) {
+              el?.pause();
+              isPlayingNow.value = false;
+            }
+            if (el) el.currentTime = 0;
+          } else if (action.command === "next" || action.command === "previous") {
+            const settings = useDesktopSettings();
+            const ids = settings.sessionQueueTrackIds;
+            const cur = settings.sessionCurrentTrackId;
+            const idx = cur != null ? ids.indexOf(cur) : -1;
+            const nextIdx = action.command === "next" ? idx + 1 : idx - 1;
+            if (idx >= 0 && nextIdx >= 0 && nextIdx < ids.length) {
+              catalog.setPlayRequestTrackId(ids[nextIdx]);
+            }
+          }
+          this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });
+          break;
+        }
+        case "open_page":
+          navigate({ name: action.route as ViewName });
+          this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });
+          break;
+        case "open_playlist":
+          navigate({ name: "playlist", id: action.playlistId });
+          this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });
+          break;
         case "ambiguous":
           this.messages.push({
             role: "assistant",
@@ -175,6 +217,7 @@ export const useAssistantStore = defineStore("assistant", {
             candidates: action.candidates,
             album: action.album ? this.albumItem(action.album.name, action.album.tracks) : undefined,
             genreOptions: action.genreOptions,
+            playlistOptions: action.playlistOptions,
           });
           break;
         case "no_match":
@@ -184,8 +227,13 @@ export const useAssistantStore = defineStore("assistant", {
     },
     /** Plays a genre tapped from a genre "did you mean" list (shuffled). */
     async playGenre(name: string) {
-      const action = resolveToolCall({ name: "play_genre", arguments: { name } }, useCatalogStore().tracks);
+      const action = resolveToolCall({ name: "play_genre", arguments: { name } }, { tracks: useCatalogStore().tracks });
       await this.execute(action);
+    },
+    /** Opens a playlist tapped from a playlist "did you mean" list. */
+    openPlaylist(opt: { id: number; name: string }) {
+      navigate({ name: "playlist", id: opt.id });
+      this.messages.push({ role: "assistant", text: `Opening “${opt.name}”.`, action: true });
     },
     async playCandidate(track: CatalogTrack) {
       const catalog = useCatalogStore();
