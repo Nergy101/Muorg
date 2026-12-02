@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogTrack } from "../api";
-import { CONFIDENCE_THRESHOLD, buildSuggestions, expandToolCalls, hasSuggestions, matchAlbums, matchTracks, pickBestAction, resolveToolCall } from "./tools";
+import { CONFIDENCE_THRESHOLD, actionScore, buildSuggestions, expandToolCalls, hasSuggestions, matchAlbums, matchTracks, pickBestAction, resolveToolCall } from "./tools";
 
 function track(p: Partial<CatalogTrack> & { id: number }): CatalogTrack {
   return {
@@ -216,5 +216,17 @@ describe("expandToolCalls", () => {
   it("still prefers an exact track title when no artist/album shares it", () => {
     const best = pickBestAction([{ name: "play_track", arguments: { title: "Chop Suey!" } }], { tracks: library });
     expect(best?.kind).toBe("play_track");
+  });
+
+  it("resolves 'open settings'/'open queue' as confident page navigation", () => {
+    const settings = pickBestAction([{ name: "open", arguments: { name: "settings", kind: "page" } }], { tracks: library });
+    expect(settings?.kind).toBe("open_page");
+    if (settings?.kind === "open_page") {
+      expect(settings.route).toBe("settings");
+      expect(actionScore(settings)).toBe(1);
+    }
+    const queue = pickBestAction([{ name: "open", arguments: { name: "queue" } }], { tracks: library });
+    expect(queue?.kind).toBe("open_page");
+    if (queue?.kind === "open_page") expect(queue.route).toBe("queue");
   });
 });

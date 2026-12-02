@@ -7,7 +7,7 @@ import { usePlayerStore } from "./player";
 import { usePlaylistStore } from "./playlists";
 import { useRouter } from "vue-router";
 import { completeWithNeedle, onEngineStatus, type ChatMessage, type EngineStatus } from "@shared/assistant/engine";
-import { ASSISTANT_TOOLS, SYSTEM_PROMPT, albumKey, buildSuggestions, hasSuggestions, pickBestAction, resolveToolCall } from "@shared/assistant/tools";
+import { ASSISTANT_TOOLS, SYSTEM_PROMPT, actionScore, albumKey, buildSuggestions, hasSuggestions, pickBestAction, resolveToolCall } from "@shared/assistant/tools";
 
 export interface AssistantMessage {
   role: "user" | "assistant";
@@ -32,10 +32,6 @@ export interface AssistantMessage {
   track?: CatalogTrack;
   /** Show an "Open queue" button (shuffle actions). */
   openQueue?: boolean;
-}
-
-function scoreOf(a: ReturnType<typeof resolveToolCall>): number {
-  return "score" in a ? (a.score ?? 0) : 0;
 }
 
 export const EXAMPLE_PROMPTS = [
@@ -121,7 +117,7 @@ export const useAssistantStore = defineStore("assistant", () => {
       // reads of a bare track title) and execute the best catalog match.
       const best = pickBestAction(result.toolCalls, ctx);
       const confident = result.confidence ?? 1;
-      if (best && (scoreOf(best) === 1 || scoreOf(best) >= 0.9 || confident >= 0.5)) {
+      if (best && (actionScore(best) >= 0.9 || confident >= 0.5)) {
         await execute(best, result.confidence);
       } else {
         // No confident action: try reading the raw query as a playlist or genre
@@ -138,7 +134,7 @@ export const useAssistantStore = defineStore("assistant", () => {
           { name: "open", arguments: { name: pageQuery, kind: "page" } },
         ]) {
           const a = resolveToolCall(c, ctx);
-          if (a.kind !== "no_match" && a.kind !== "ambiguous" && scoreOf(a) >= 0.9) {
+          if (a.kind !== "no_match" && a.kind !== "ambiguous" && actionScore(a) >= 0.9) {
             await execute(a, result.confidence);
             handled = true;
             break;

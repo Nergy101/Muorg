@@ -141,16 +141,17 @@
               v-for="pl in m.playlistOptions"
               :key="pl.id"
               type="button"
-              class="flex items-center gap-2 rounded-lg bg-surface px-2 py-1.5 text-left ring-1 ring-outline/10 hover:bg-surface-variant"
+              class="album-card flex items-center gap-3 !text-left"
               @click="assistant.openPlaylist(pl)"
             >
-              <span class="pl-icon pl-icon-glass flex h-8 w-8 shrink-0 items-center justify-center rounded-lg">
-                <PlaylistIcon :icon="playlistById(pl.id)?.icon" class="h-4 w-4" />
+              <span class="pl-icon pl-icon-glass !h-11 !w-11 !rounded-lg">
+                <PlaylistIcon :icon="playlistById(pl.id)?.icon" class="!h-5 !w-5" />
               </span>
               <span class="min-w-0 flex-1">
-                <span class="block truncate text-xs font-semibold text-on-surface">{{ pl.name }}</span>
-                <span class="block text-[11px] text-on-surface-variant">Playlist</span>
+                <span class="block truncate text-[13px] font-semibold text-on-surface">{{ pl.name }}</span>
+                <span class="block text-[11.5px] text-on-surface-variant">Playlist</span>
               </span>
+              <FeatherIcon name="chevron-right" class="h-4 w-4 shrink-0 text-on-surface-variant" />
             </button>
           </div>
           <div v-if="m.albumOptions?.length" class="mt-1 grid grid-cols-2 gap-1.5">

@@ -447,6 +447,13 @@ function kindPriority(kind: ResolvedAction["kind"]): number {
   }
 }
 
+/** Effective confidence of a resolved action: catalog matches carry their
+ *  match score, while deterministic actions (controls, page/playlist opens,
+ *  shuffle-all) have no fuzzy match and count as fully confident. */
+export function actionScore(a: ResolvedAction): number {
+  return "score" in a && a.score != null ? a.score : 1;
+}
+
 /** Resolves every (expanded) tool call against the catalog and picks the best
  *  action: highest match score wins; on a tie the kind priority decides. */
 export function pickBestAction(
@@ -458,7 +465,7 @@ export function pickBestAction(
   for (const c of expandToolCalls(calls)) {
     const a = resolveToolCall(c, ctx);
     if (a.kind === "no_match") continue;
-    const s = "score" in a ? (a.score ?? 0) : 0;
+    const s = actionScore(a);
     if (!best || s > bestScore || (s === bestScore && kindPriority(a.kind) > kindPriority(best.kind))) {
       best = a;
       bestScore = s;
