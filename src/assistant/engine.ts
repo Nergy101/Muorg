@@ -126,10 +126,19 @@ async function loadEngine(): Promise<NeedleEngine> {
     const mod = await createCactusEngine();
     setStatus("downloading-model");
     const modelBytes = await ensureModelDownloaded("needle");
-    const load = mod.cwrap("cactus_load", "number", ["array", "number"]) as (bytes: Uint8Array, n: bigint) => number;
-    // cactus_load takes unsigned long long — emscripten wants a BigInt here.
-    const handle = load(new Uint8Array(modelBytes), BigInt(modelBytes.byteLength));
-    if (handle < 0) throw new Error("cactus_load failed (invalid model file?)");
+    // Copy the model into WASM memory via _malloc — cwrap's "array" arg would
+    // stack-allocate it, which fails for a 35 MB file. The length is an
+    // unsigned long long, so it must be passed as a BigInt.
+    const load = mod.cwrap("cactus_load", "number", ["number", "number"]) as (ptr: number, n: bigint) => number;
+    const lastError = mod.cwrap("cactus_last_error", "string", []) as () => string;
+    const modelPtr = mod._malloc(modelBytes.byteLength);
+    try {
+      mod.HEAPU8.set(new Uint8Array(modelBytes), modelPtr);
+      const handle = load(modelPtr, BigInt(modelBytes.byteLength));
+      if (handle < 0) throw new Error(`cactus_load failed: ${lastError() || "invalid model file?"}`);
+    } finally {
+      mod._free(modelPtr);
+    }
     setStatus("ready");
     return makeEngine(mod);
   } catch (err) {
