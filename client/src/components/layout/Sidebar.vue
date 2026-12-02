@@ -7,6 +7,8 @@ import { usePlaylistStore, FAVORITES_PLAYLIST_NAME } from "../../stores/playlist
 import { useSettingsStore } from "../../stores/settings";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import PlaylistIcon from "@shared/components/PlaylistIcon.vue";
+import EqualizerBars from "@shared/components/EqualizerBars.vue";
+import { isPlayingNow } from "../../state/playback";
 import PlaylistContextMenu from "../shared/PlaylistContextMenu.vue";
 import VolumeControl from "../playback/VolumeControl.vue";
 import { currentView, navigate, sidebarCollapsed, type ViewName } from "../../state/navigation";
@@ -15,7 +17,7 @@ import type { Playlist } from "../../types";
 const store = useCatalogStore();
 const playlistStore = usePlaylistStore();
 const settingsStore = useSettingsStore();
-const { tracks, totalTracks } = storeToRefs(store);
+const { tracks, totalTracks, playingFromPlaylistId } = storeToRefs(store);
 const { sortedPlaylists } = storeToRefs(playlistStore);
 
 /** Pinned section: pin order (top-down). */
@@ -262,6 +264,11 @@ onMounted(async () => {
                   <PlaylistIcon :icon="pl.icon" />
                 </span>
                 <span class="truncate">{{ pl.name }}</span>
+                <EqualizerBars
+                  v-if="playingFromPlaylistId === pl.id"
+                  class="shrink-0 text-[#8ab55a]"
+                  :paused="!isPlayingNow"
+                />
               </button>
             </template>
             <!-- Drop-slot line at the end of the section -->
