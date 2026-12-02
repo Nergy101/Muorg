@@ -93,6 +93,11 @@
           <div v-if="m.album" class="mt-2 w-40">
             <AlbumGridCard :album="m.album" />
           </div>
+          <!-- Track card for "playing track" actions -->
+          <div v-if="m.track" class="mt-2 w-40 rounded-lg bg-surface px-2 py-1.5 ring-1 ring-outline/10">
+            <span class="block truncate text-xs text-on-surface">{{ m.track.title }}</span>
+            <span v-if="m.track.artist" class="block truncate text-xs text-on-surface-variant">{{ m.track.artist }}</span>
+          </div>
           <button
             v-if="m.error"
             type="button"
@@ -126,17 +131,16 @@
               {{ pl.name }}
             </button>
           </div>
-          <div v-if="m.candidates?.length" class="mt-1 flex flex-col gap-1">
+          <div v-if="m.candidates?.length" class="mt-1 grid grid-cols-2 gap-1.5">
             <button
               v-for="c in m.candidates"
               :key="c.id"
               type="button"
-              class="flex w-full items-center gap-2 rounded-lg bg-surface px-2 py-1 text-left hover:bg-surface-variant"
+              class="rounded-lg bg-surface px-2 py-1.5 text-left ring-1 ring-outline/10 hover:bg-surface-variant"
               @click="void assistant.playCandidate(c)"
             >
-              <span class="min-w-0 flex-1 truncate text-xs text-on-surface">
-                {{ c.title }}<span v-if="c.artist" class="text-on-surface-variant"> — {{ c.artist }}</span>
-              </span>
+              <span class="block truncate text-xs text-on-surface">{{ c.title }}</span>
+              <span v-if="c.artist" class="block truncate text-xs text-on-surface-variant">{{ c.artist }}</span>
             </button>
           </div>
         </div>

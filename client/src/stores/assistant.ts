@@ -14,7 +14,7 @@ import {
   type ChatMessage,
   type EngineStatus,
 } from "@shared/assistant/engine";
-import { ASSISTANT_TOOLS, SYSTEM_PROMPT, albumKey, resolveToolCall } from "@shared/assistant/tools";
+import { ASSISTANT_TOOLS, SYSTEM_PROMPT, albumKey, buildSuggestions, hasSuggestions, resolveToolCall } from "@shared/assistant/tools";
 
 export interface AssistantMessage {
   role: "user" | "assistant";
@@ -33,6 +33,8 @@ export interface AssistantMessage {
   genreOptions?: string[];
   /** Playlist choices for a "did you mean…" playlist reply. */
   playlistOptions?: { id: number; name: string }[];
+  /** The track that was started (for the track card on a Did: message). */
+  track?: CatalogTrack;
 }
 
 function scoreOf(a: ReturnType<typeof resolveToolCall>): number {
@@ -131,7 +133,35 @@ export const useAssistantStore = defineStore("assistant", {
         if (best && (scoreOf(best) === 1 || scoreOf(best) >= 0.9 || confident >= 0.5)) {
           await this.execute(best, result.confidence);
         } else {
-          this.messages.push({ role: "assistant", text: result.text.trim() || "I'm not sure how to help with that.", confidence: result.confidence });
+          // No confident action: try reading the raw query as a playlist or
+          // genre, then fall back to a combined did-you-mean grid.
+          let handled = false;
+          for (const c of [
+            { name: "open", arguments: { name: trimmed, kind: "playlist" } },
+            { name: "play_genre", arguments: { name: trimmed } },
+          ]) {
+            const a = resolveToolCall(c, ctx);
+            if (a.kind !== "no_match" && a.kind !== "ambiguous" && scoreOf(a) >= 0.9) {
+              await this.execute(a, result.confidence);
+              handled = true;
+              break;
+            }
+          }
+          if (!handled) {
+            const sugg = buildSuggestions(trimmed, ctx);
+            if (hasSuggestions(sugg)) {
+              this.messages.push({
+                role: "assistant",
+                text: "Did you mean one of these?",
+                candidates: sugg.tracks,
+                genreOptions: sugg.genres,
+                playlistOptions: sugg.playlists,
+                confidence: result.confidence,
+              });
+            } else {
+              this.messages.push({ role: "assistant", text: "I didn't understand that. Try something else.", confidence: result.confidence });
+            }
+          }
         }
       } catch (err) {
         this.messages.push({
@@ -150,7 +180,7 @@ export const useAssistantStore = defineStore("assistant", {
           catalog.setQueueFromContext(action.queue.map((t) => t.id));
           catalog.setSelection([action.track.id]);
           catalog.setPlayRequestTrackId(action.track.id);
-          this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });
+          this.messages.push({ role: "assistant", text: action.reply, action: true, confidence, track: action.track });
           break;
         case "play_album": {
           const ids = action.queue.map((t) => t.id);

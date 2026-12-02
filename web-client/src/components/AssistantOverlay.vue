@@ -87,6 +87,19 @@
           <div v-if="m.album" class="mt-2 w-40">
             <AlbumCard :item="m.album" mode="grid" />
           </div>
+          <!-- Track card for "playing track" actions -->
+          <div v-if="m.track" class="mt-2 w-40 overflow-hidden rounded-lg bg-surface ring-1 ring-outline/10">
+            <img
+              v-if="m.track.has_cover && coverUrl(m.track.id)"
+              :src="coverUrl(m.track.id)"
+              alt=""
+              class="aspect-square w-full object-cover"
+            />
+            <div v-else class="aspect-square w-full bg-surface-variant" />
+            <div class="truncate px-1.5 py-1 text-body-sm text-on-surface">
+              {{ m.track.title }}<span v-if="m.track.artist" class="block truncate text-body-sm text-on-surface-variant">{{ m.track.artist }}</span>
+            </div>
+          </div>
           <button
             v-if="m.error"
             type="button"
@@ -120,23 +133,24 @@
               {{ pl.name }}
             </button>
           </div>
-          <div v-if="m.candidates?.length" class="mt-1 flex flex-col gap-1">
+          <div v-if="m.candidates?.length" class="mt-1 grid grid-cols-2 gap-1.5">
             <button
               v-for="c in m.candidates"
               :key="c.id"
               type="button"
-              class="flex w-full items-center gap-2 rounded-lg bg-surface px-2 py-1 text-left lg:hover:opacity-80"
+              class="overflow-hidden rounded-lg bg-surface text-left ring-1 ring-outline/10 lg:hover:opacity-80"
               @click="void assistant.playCandidate(c)"
             >
               <img
                 v-if="c.has_cover && coverUrl(c.id)"
                 :src="coverUrl(c.id)"
                 alt=""
-                class="h-8 w-8 shrink-0 rounded object-cover"
+                class="aspect-square w-full object-cover"
               />
-              <span class="min-w-0 flex-1 truncate text-body-sm text-on-surface">
-                {{ c.title }}<span v-if="c.artist" class="text-on-surface-variant"> — {{ c.artist }}</span>
-              </span>
+              <div v-else class="aspect-square w-full bg-surface-variant" />
+              <div class="truncate px-1.5 py-1 text-body-sm text-on-surface">
+                {{ c.title }}<span v-if="c.artist" class="block truncate text-body-sm text-on-surface-variant">{{ c.artist }}</span>
+              </div>
             </button>
           </div>
         </div>

@@ -403,3 +403,21 @@ export function resolveToolCall(call: AssistantToolCall, ctx: { tracks: CatalogT
       return { kind: "no_match", reply: "I don't know how to do that yet." };
   }
 }
+
+/** Combined "did you mean" suggestions for a free-text query: top tracks,
+ *  genres and playlists, used when no tool action applies. */
+export function buildSuggestions(
+  query: string,
+  ctx: { tracks: CatalogTrack[]; playlists?: { id: number; name: string }[] },
+): { tracks: CatalogTrack[]; genres: string[]; playlists: { id: number; name: string }[] } {
+  return {
+    tracks: matchTracks(query, undefined, ctx.tracks).slice(0, 4).map((s) => s.track),
+    genres: matchGenres(query, ctx.tracks).slice(0, 5).map((g) => g.name),
+    playlists: matchPlaylists(query, ctx.playlists ?? []).slice(0, 5).map((p) => ({ id: p.id, name: p.name })),
+  };
+}
+
+/** True when any suggestion group is non-empty. */
+export function hasSuggestions(s: { tracks: CatalogTrack[]; genres: string[]; playlists: { id: number; name: string }[] }): boolean {
+  return s.tracks.length > 0 || s.genres.length > 0 || s.playlists.length > 0;
+}
