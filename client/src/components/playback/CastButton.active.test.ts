@@ -17,12 +17,12 @@ describe("CastButton active state", () => {
     vi.clearAllMocks();
   });
 
-  it("shows the accent color with the outline icon while casting", () => {
+  it("shows light green with the outline icon while casting", () => {
     const cast = useCastStore();
     cast.castStatus = { status: "playing", positionSecs: 0 };
     const wrapper = mount(CastButton, { attachTo: document.body });
     const classes = wrapper.find("button").classes();
-    expect(classes).toContain("text-accent");
+    expect(classes).toContain("text-green-400");
     // outline icon: no filled paths
     expect(wrapper.find("button").html()).not.toContain('fill="currentColor"');
     wrapper.unmount();
@@ -33,7 +33,7 @@ describe("CastButton active state", () => {
     cast.castStatus = { status: "idle" };
     const wrapper = mount(CastButton, { attachTo: document.body });
     const classes = wrapper.find("button").classes();
-    expect(classes).not.toContain("text-accent");
+    expect(classes).not.toContain("text-green-400");
     expect(classes).toContain("text-on-surface-variant");
     wrapper.unmount();
   });

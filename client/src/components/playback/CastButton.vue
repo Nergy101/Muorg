@@ -83,7 +83,7 @@ function handleClick() {
     :class="[
       props.size === 'md' ? 'flex items-center justify-center rounded p-2 transition-colors' : 'flex items-center justify-center rounded p-1.5 transition-colors',
       isCasting
-        ? 'text-accent hover:bg-surface-variant'
+        ? 'text-green-400 hover:bg-surface-variant'
         : isTranscoding
           ? 'text-amber-400 hover:bg-surface-variant'
           : isConnecting
