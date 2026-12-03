@@ -17,27 +17,24 @@ describe("CastButton active state", () => {
     vi.clearAllMocks();
   });
 
-  it("shows the filled cast icon while casting", () => {
+  it("shows the accent color with the outline icon while casting", () => {
     const cast = useCastStore();
     cast.castStatus = { status: "playing", positionSecs: 0 };
     const wrapper = mount(CastButton, { attachTo: document.body });
     const classes = wrapper.find("button").classes();
-    expect(classes).toContain("text-on-surface");
-    expect(classes).not.toContain("text-accent");
-    // the -fill mage icon is the only one whose paths carry fill="currentColor"
-    expect(wrapper.find("button").html()).toContain('fill="currentColor"');
-    // active icon is partly see-through, not solid
-    expect(wrapper.find("button svg").attributes("class")).toContain("opacity-60");
+    expect(classes).toContain("text-accent");
+    // outline icon: no filled paths
+    expect(wrapper.find("button").html()).not.toContain('fill="currentColor"');
     wrapper.unmount();
   });
 
-  it("is neutral with the outline icon when idle", () => {
+  it("is neutral when idle", () => {
     const cast = useCastStore();
     cast.castStatus = { status: "idle" };
     const wrapper = mount(CastButton, { attachTo: document.body });
     const classes = wrapper.find("button").classes();
+    expect(classes).not.toContain("text-accent");
     expect(classes).toContain("text-on-surface-variant");
-    expect(wrapper.find("button").html()).not.toContain('fill="currentColor"');
     wrapper.unmount();
   });
 });
