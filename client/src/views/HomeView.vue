@@ -185,9 +185,32 @@ function reroll() {
   setTimeout(() => { refreshSpin.value = false; }, 720);
 }
 
-onMounted(() => {
-  if (!recommendedRolled.value) rollRecommended();
+// ── Catalog load: retry until it succeeds ──────────────────────────────────
+// Home is often the first view in local mode (the ServerStartupModal may not
+// have run yet, or the sidecar was still starting), and Recommended + Mixes
+// both derive from `tracks`. loadTracks() reports failure via store.error
+// instead of throwing, so poll: keep retrying with backoff until the catalog
+// actually lands, for as long as this view is alive.
+let homeAlive = true;
+onBeforeUnmount(() => { homeAlive = false; });
+
+onMounted(async () => {
+  for (let attempt = 0; homeAlive && store.tracks.length === 0; attempt++) {
+    if (!store.loading && !store.loadingMore) await store.loadTracks();
+    if (store.tracks.length > 0 || !homeAlive) break;
+    await new Promise((r) => setTimeout(r, Math.min(1000 * 2 ** attempt, 10000)));
+  }
+  if (recommendedPool.value.length === 0) rollRecommended();
 });
+
+// If the catalog arrives after mount (sidebar/ServerStartupModal loading it),
+// roll Recommended once tracks actually exist instead of showing an empty shelf.
+watch(
+  () => store.tracks.length,
+  (n) => {
+    if (n > 0 && recommendedPool.value.length === 0) rollRecommended();
+  },
+);
 
 // ── Below the shelves: pinned playlists + snapshot cards (fills portrait) ──
 
