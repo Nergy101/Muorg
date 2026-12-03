@@ -94,7 +94,7 @@ function handleClick() {
     ]"
     @click="handleClick"
   >
-    <FeatherIcon :name="isCasting ? 'cast-fill' : 'cast'" class="h-4 w-4" />
+    <FeatherIcon :name="isCasting ? 'cast-fill' : 'cast'" class="h-4 w-4" :class="isCasting ? 'opacity-60' : ''" />
   </button>
 
   <Teleport to="body">

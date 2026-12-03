@@ -26,6 +26,8 @@ describe("CastButton active state", () => {
     expect(classes).not.toContain("text-accent");
     // the -fill mage icon is the only one whose paths carry fill="currentColor"
     expect(wrapper.find("button").html()).toContain('fill="currentColor"');
+    // active icon is partly see-through, not solid
+    expect(wrapper.find("button svg").attributes("class")).toContain("opacity-60");
     wrapper.unmount();
   });
 
