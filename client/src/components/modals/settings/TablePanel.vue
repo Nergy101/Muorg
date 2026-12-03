@@ -3,7 +3,7 @@
 import { storeToRefs } from "pinia";
 import { useCatalogStore } from "../../../stores/catalog";
 import { useSettingsStore } from "../../../stores/settings";
-import type { DefaultGroupBy, TableDensity } from "../../../stores/settings";
+import type { DefaultGroupBy, LibraryView, TableDensity } from "../../../stores/settings";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 
 const store = useCatalogStore();
@@ -11,6 +11,7 @@ const settingsStore = useSettingsStore();
 const {
   defaultGroupsExpanded,
   defaultGroupBy,
+  libraryView,
   tableDensity,
   tableColAlbumArt,
   tableColYear,
@@ -62,10 +63,24 @@ const tableDensityOptions: {
 ];
 
 
+const libraryViewOptions: {
+  value: LibraryView;
+  label: string;
+  description: string;
+}[] = [
+  { value: "albums", label: "By Album", description: "Library opens as a grid of album covers." },
+  { value: "list", label: "Tracks (table view)", description: "Library opens as the flat track table." },
+  { value: "artists", label: "By Artists", description: "Library opens as a grid of artists." },
+];
+
 function setDefaultGroupBy(value: DefaultGroupBy) {
   settingsStore.setDefaultGroupBy(value);
   // Mirror into the live table so the change is visible behind the modal.
   store.groupBy = value;
+}
+
+function setLibraryView(value: LibraryView) {
+  settingsStore.setLibraryView(value);
 }
 
 function setDefaultGroupsExpanded(value: boolean) {
@@ -96,13 +111,62 @@ function setDefaultGroupsExpanded(value: boolean) {
                     class="mb-2 flex items-center gap-2 text-xs font-semibold text-on-surface-variant"
                   >
                     <FeatherIcon
+                      name="layout"
+                      class="h-3.5 w-3.5 shrink-0 text-on-surface-variant"
+                    />
+                    Library layout
+                  </p>
+                  <p class="mb-1.5 text-xs font-medium text-on-surface-variant">
+                    Default Library view
+                  </p>
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      v-for="opt in libraryViewOptions"
+                      :key="opt.value"
+                      type="button"
+                      class="flex min-w-0 flex-1 basis-[min(100%,12rem)] flex-col rounded-lg border px-3 py-2.5 text-left text-xs transition"
+                      :class="
+                        libraryView === opt.value
+                          ? 'settings-option-card--active shadow-inner'
+                          : 'border-outline bg-surface/60 hover:border-outline hover:bg-surface-container'
+                      "
+                      @click="setLibraryView(opt.value)"
+                    >
+                      <div class="min-w-0 flex-1">
+                        <p class="font-medium text-on-surface">
+                          {{ opt.label }}
+                          <span
+                            v-if="libraryView === opt.value"
+                            class="ml-1 settings-option-badge rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+                          >
+                            Active
+                          </span>
+                        </p>
+                        <p class="mt-0.5 text-on-surface-variant">
+                          {{ opt.description }}
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+                  <p class="mt-0.5 text-xs text-on-surface-variant">
+                    Which view the Library nav item opens: album grid, track
+                    table, or artist grid. You can still switch between them
+                    with the Albums / List / Artists control in the top bar.
+                  </p>
+                </div>
+
+                <div class="settings-section">
+                  <p
+                    class="mb-2 flex items-center gap-2 text-xs font-semibold text-on-surface-variant"
+                  >
+                    <FeatherIcon
                       name="layers"
                       class="h-3.5 w-3.5 shrink-0 text-on-surface-variant"
                     />
-                    Library grouping
+                    Track table grouping
                   </p>
                   <p class="mb-1.5 text-xs font-medium text-on-surface-variant">
-                    Default grouping
+                    Default grouping (track table view only)
                   </p>
                   <div class="flex flex-wrap gap-2">
                     <button
@@ -150,8 +214,9 @@ function setDefaultGroupsExpanded(value: boolean) {
                     Expand groups by default
                   </label>
                   <p class="mt-0.5 text-xs text-on-surface-variant">
-                    Controls how your library is grouped and whether groups
-                    start expanded when you open Muorg.
+                    Only applies to the Library's track table view ("Tracks").
+                    The album and artist views are always grouped and are not
+                    affected by this setting.
                   </p>
                 </div>
 

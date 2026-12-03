@@ -650,6 +650,8 @@ export function createApi(t: Transport) {
       deviceAddress: string,
       devicePort: number,
       trackId: number,
+      track?: Pick<CatalogTrack, "title" | "artist" | "album" | "duration_secs">,
+      sourceUrl?: string,
     ): Promise<string> {
       return unwrap(
         await client.POST("/api/cast/play", {
@@ -657,6 +659,15 @@ export function createApi(t: Transport) {
             device_address: deviceAddress,
             device_port: devicePort,
             track_id: trackId,
+            // The sidecar resolves the track in ITS library by metadata when
+            // the id belongs to a different (e.g. online) library.
+            title: track?.title ?? undefined,
+            artist: track?.artist ?? undefined,
+            album: track?.album ?? undefined,
+            duration_secs: track?.duration_secs ?? undefined,
+            // Online mode: the remote server's own stream URL for the track,
+            // proxied by the sidecar to the cast device over the LAN.
+            source_url: sourceUrl ?? undefined,
           },
         }),
         "/api/cast/play",

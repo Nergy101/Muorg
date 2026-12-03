@@ -5,6 +5,7 @@ import { useCastStore } from "../../stores/cast";
 import * as castApi from "../../api/cast";
 import { useCatalogStore } from "../../stores/catalog";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
+import { showToast } from "../../state/toast";
 import type { CastDevice } from "../../stores/cast";
 
 const props = defineProps<{
@@ -17,7 +18,20 @@ const emit = defineEmits<{ close: [] }>();
 
 const castStore = useCastStore();
 const catalogStore = useCatalogStore();
-const { discoveredDevices, connectedDeviceName } = storeToRefs(castStore);
+const { discoveredDevices, connectedDeviceName, connectedDeviceId, castStatus } = storeToRefs(castStore);
+
+/** True while the server is still establishing the connection — the popover
+ *  then offers Cancel instead of Disconnect. */
+const isConnecting = computed(() => castStatus.value.status === "connecting");
+
+/** Prefer the stored name; fall back to the discovered device with the same id
+ *  (a cast started from the player bar never sets the name). */
+const activeDeviceName = computed(
+  () =>
+    connectedDeviceName.value ??
+    discoveredDevices.value.find((d) => d.id === connectedDeviceId.value)?.name ??
+    "Device",
+);
 
 /** Position: right-aligned to anchorX, above anchorY */
 const style = computed(() => ({
@@ -41,19 +55,26 @@ onUnmounted(async () => {
 });
 
 async function selectDevice(device: CastDevice) {
+  // Cast the single selected track, falling back to the currently playing one.
   const ids = catalogStore.selectedTrackIds;
-  if (ids.length !== 1) return;
-  const track = catalogStore.tracks.find((t) => t.id === ids[0]);
-  if (!track) return;
+  const trackId = ids.length === 1 ? ids[0] : catalogStore.currentPlayingTrackId;
+  const track = trackId != null ? catalogStore.tracks.find((t) => t.id === trackId) : undefined;
+  if (!track) {
+    showToast("Select a track to cast first", 3000);
+    return;
+  }
 
   castStore.setConnectedDevice(device.id, device.name);
   try {
-    const sessionId = await castApi.castPlay(track.id, device.address, device.port);
+    const sessionId = await castApi.castPlay(track.id, device.address, device.port, track);
     castStore.setSessionId(sessionId);
   } catch (e) {
     console.error("[Cast] cast_play error:", e);
+    showToast(`Could not start cast: ${e instanceof Error ? e.message : String(e)}`, 5000);
+    castStore.stopCast();
   }
-  emit("close");
+  // Stay open: the active branch below shows the live Connecting… → Now
+  // casting transition (status is polled), plus Cancel/Disconnect.
 }
 
 function disconnect() {
@@ -80,14 +101,18 @@ async function refresh() {
     :style="style"
     class="w-52 glass-strong rounded-2xl py-1 shadow-xl"
   >
-    <!-- Active cast: show connected device + disconnect -->
+    <!-- Active cast or in-flight connection: show device + disconnect/cancel -->
     <template v-if="isActive">
       <div class="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-on-surface-variant">
-        Now casting
+        {{ isConnecting ? "Connecting…" : "Now casting" }}
       </div>
       <div class="flex items-center gap-2 px-3 py-2 text-sm text-on-surface">
-        <FeatherIcon name="cast" class="h-3.5 w-3.5 shrink-0 text-green-400" />
-        <span class="truncate">{{ connectedDeviceName ?? "Device" }}</span>
+        <FeatherIcon
+          name="cast"
+          class="h-3.5 w-3.5 shrink-0"
+          :class="isConnecting ? 'animate-pulse text-amber-400' : 'text-green-400'"
+        />
+        <span class="truncate">{{ activeDeviceName }}</span>
       </div>
       <div class="mt-1 border-t border-outline pt-1">
         <button
@@ -96,7 +121,7 @@ async function refresh() {
           @click="disconnect"
         >
           <FeatherIcon name="x-circle" class="h-3.5 w-3.5 shrink-0" />
-          Disconnect
+          {{ isConnecting ? "Cancel connection" : "Disconnect" }}
         </button>
       </div>
     </template>

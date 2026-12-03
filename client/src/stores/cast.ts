@@ -1,6 +1,7 @@
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { defineStore } from "pinia";
 import * as castApi from "../api/cast";
+import { showToast } from "../state/toast";
 
 export type CastSessionStatus =
   | { status: "idle" }
@@ -52,13 +53,30 @@ export const useCastStore = defineStore("cast", () => {
     };
   }
 
+  /** Set by stopCast(): while the server session is still winding down (its
+   *  connect can block for seconds), status polls must not resurrect the
+   *  "connecting" state we just cleared locally. Cleared on any terminal or
+   *  new-session status. */
+  let castCancelled = false;
+
   function handleStatusEvent(payload: CastSessionStatus) {
+    if (castCancelled && (payload.status === "connecting" || payload.status === "transcoding")) {
+      return; // stale in-flight status from the session we just cancelled
+    }
+    if (payload.status !== "connecting" && payload.status !== "transcoding") {
+      castCancelled = false;
+    }
     const prev = castStatus.value.status;
     castStatus.value = payload;
 
     if (payload.status === "stopped" && payload.finished) {
       for (const cb of _trackEndedCallbacks) cb();
     } else if (payload.status === "error") {
+      // Surface the failure — the picker closes itself once a device is
+      // picked, so without a toast a failed connect would be invisible.
+      if (prev !== "error") {
+        showToast(`Cast failed: ${payload.message}`, 6000);
+      }
       connectedDeviceId.value = null;
       connectedDeviceName.value = null;
       castVolume.value = null;
@@ -77,6 +95,7 @@ export const useCastStore = defineStore("cast", () => {
   }
 
   function setConnectedDevice(id: string, name: string) {
+    castCancelled = false;
     connectedDeviceId.value = id;
     connectedDeviceName.value = name;
     sessionId.value = null;
@@ -105,11 +124,36 @@ export const useCastStore = defineStore("cast", () => {
     return true;
   }
 
+  // Hard cap on the "connecting" state: if the server hasn't moved past
+  // connecting within 10s, give up locally (the server-side timeouts cover
+  // the actual socket, this covers the UI/session state) so the popover and
+  // button never sit in "Connecting…" forever.
+  let connectTimer: ReturnType<typeof setTimeout> | null = null;
+  watch(castStatus, (s) => {
+    if (s.status === "connecting") {
+      if (connectTimer) clearTimeout(connectTimer);
+      connectTimer = setTimeout(() => {
+        if (castStatus.value.status === "connecting") {
+          showToast("Cast connection timed out", 5000);
+          void stopCast();
+        }
+      }, 10_000);
+    } else if (connectTimer) {
+      clearTimeout(connectTimer);
+      connectTimer = null;
+    }
+  });
+
   async function stopCast() {
     connectedDeviceId.value = null;
     connectedDeviceName.value = null;
     castVolume.value = null;
     sessionId.value = null;
+    // Reset the status locally too: the server may be stuck in a blocking
+    // connect and keep reporting "connecting", which would otherwise overwrite
+    // this reset on the next status poll and leave the UI stuck.
+    castCancelled = true;
+    castStatus.value = { status: "idle" };
     try {
       await castApi.castStop();
     } catch (e) {

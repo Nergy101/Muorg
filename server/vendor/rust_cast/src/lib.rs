@@ -17,8 +17,10 @@ pub mod message_manager;
 mod utils;
 
 use std::borrow::Cow;
-use std::net::TcpStream;
+use std::io;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::rc::Rc;
+use std::time::Duration;
 
 use openssl::ssl::{SslConnector, SslMethod, SslStream, SslVerifyMode};
 
@@ -143,7 +145,20 @@ impl<'a> CastDevice<'a> {
         builder.set_verify(SslVerifyMode::NONE);
 
         let connector = builder.build();
-        let tcp_stream = TcpStream::connect((host.as_ref(), port))?;
+        // Bound the TCP connect: TcpStream::connect blocks on the OS's
+        // multi-minute SYN timeout for an unreachable device, which used to
+        // strand the cast session in "connecting" with no way to cancel.
+        let addr = (host.as_ref(), port)
+            .to_socket_addrs()?
+            .next()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no address resolved for {host}")))?;
+        let tcp_stream = TcpStream::connect_timeout(&addr, Duration::from_secs(10))?;
+        // Bound the whole setup phase (TLS handshake, receiver connect, ping,
+        // launch_app, media.load): a device that accepts TCP but never answers
+        // would otherwise block the session thread in "connecting" forever.
+        // The caller installs its own shorter read timeout once setup is done.
+        let _ = tcp_stream.set_read_timeout(Some(Duration::from_secs(10)));
+        let _ = tcp_stream.set_write_timeout(Some(Duration::from_secs(10)));
 
         debug!(
             "Connection with {}:{} successfully established.",

@@ -48,6 +48,8 @@ pub fn build_stream_router(state: Arc<AppState>) -> Router {
         .route("/stream/{token}/{id}", get(routes::stream::stream_audio))
         .route("/stream/flac/{token}/{id}", get(routes::stream::stream_audio_flac))
         .route("/stream/wav/{token}/{id}", get(routes::stream::stream_audio_wav))
+        // LAN-facing proxy for online-mode casts (see routes::stream::proxy_audio).
+        .route("/castproxy/{token}", get(routes::stream::proxy_audio))
         .with_state(state)
 }
 
@@ -165,7 +167,8 @@ pub fn build_router(state: Arc<AppState>, allowed_origins: &[String]) -> Router 
         .route("/api/scalar", get(routes::openapi::scalar))
         .route("/stream/{token}/{id}", get(routes::stream::stream_audio))
         .route("/stream/flac/{token}/{id}", get(routes::stream::stream_audio_flac))
-        .route("/stream/wav/{token}/{id}", get(routes::stream::stream_audio_wav));
+        .route("/stream/wav/{token}/{id}", get(routes::stream::stream_audio_wav))
+        .route("/castproxy/{token}", get(routes::stream::proxy_audio));
 
     Router::new()
         .merge(public)

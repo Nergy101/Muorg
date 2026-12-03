@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useCastStore } from "../../stores/cast";
 import { useCatalogStore } from "../../stores/catalog";
@@ -17,17 +17,28 @@ const buttonRef = ref<HTMLButtonElement | null>(null);
 const pickerRef = ref<HTMLElement | null>(null);
 const pickerPos = ref({ x: 0, y: 0 });
 
-// Close picker on click outside
+// Close picker on click outside. The listener stays attached while the picker
+// is open (a `once` listener dies on the first mousedown — even one inside the
+// picker — leaving later outside clicks without a close), and is removed when
+// the picker closes so handlers never stack across opens.
+function onDocumentMousedown(e: MouseEvent) {
+  const target = e.target as Node;
+  if (buttonRef.value?.contains(target)) return;
+  if (pickerRef.value?.contains(target)) return;
+  pickerOpen.value = false;
+}
+
 watch(pickerOpen, (open) => {
-  if (!open) return;
-  function onMousedown(e: MouseEvent) {
-    const target = e.target as Node;
-    if (buttonRef.value?.contains(target)) return;
-    if (pickerRef.value?.contains(target)) return;
-    pickerOpen.value = false;
+  if (open) {
+    // setTimeout so this doesn't fire on the same click that opened the picker
+    setTimeout(() => document.addEventListener("mousedown", onDocumentMousedown, { capture: true }), 0);
+  } else {
+    document.removeEventListener("mousedown", onDocumentMousedown, { capture: true });
   }
-  // Use setTimeout so this listener doesn't fire on the same click that opened the picker
-  setTimeout(() => document.addEventListener("mousedown", onMousedown, { capture: true, once: true }), 0);
+});
+
+onUnmounted(() => {
+  document.removeEventListener("mousedown", onDocumentMousedown, { capture: true });
 });
 
 const currentTrack = computed(() => {
@@ -56,7 +67,8 @@ function openPicker() {
 }
 
 function handleClick() {
-  if (isConnecting.value) return;
+  // Always allow opening the picker — while a connection attempt is in
+  // flight the popover is the only way to cancel/abort it.
   if (pickerOpen.value) { pickerOpen.value = false; return; }
   openPicker();
 }
@@ -71,7 +83,7 @@ function handleClick() {
     :class="[
       props.size === 'md' ? 'flex items-center justify-center rounded p-2 transition-colors' : 'flex items-center justify-center rounded p-1.5 transition-colors',
       isCasting
-        ? 'text-green-400 hover:bg-surface-variant'
+        ? 'text-accent hover:bg-surface-variant'
         : isTranscoding
           ? 'text-amber-400 hover:bg-surface-variant'
           : isConnecting
@@ -88,7 +100,7 @@ function handleClick() {
   <Teleport to="body">
     <CastDevicePicker
       v-if="pickerOpen"
-      :ref="(el) => (pickerRef = el as HTMLElement | null)"
+      :ref="(el) => (pickerRef = ((el as { $el?: HTMLElement })?.$el ?? null) as HTMLElement | null)"
       :anchor-x="pickerPos.x"
       :anchor-y="pickerPos.y"
       :is-active="isActive"

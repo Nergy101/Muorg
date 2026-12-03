@@ -808,6 +808,18 @@
       },
       "PlayBody": {
         "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "device_address": {
             "type": "string"
           },
@@ -815,6 +827,25 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "duration_secs": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "track_id": {
             "format": "int64",
@@ -5369,6 +5400,43 @@
           }
         ],
         "summary": "Mint a short-lived (8h) token for the public `/stream/{token}/{id}` URL, so\nan `<audio src>` can play without carrying the API key.",
+        "tags": [
+          "Stream"
+        ]
+      }
+    },
+    "/castproxy/{token}": {
+      "get": {
+        "operationId": "proxy_audio",
+        "parameters": [
+          {
+            "description": "Token minted by `/api/cast/play` for an upstream `source_url`",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/mpeg": {}
+            },
+            "description": "Proxied audio bytes"
+          },
+          "206": {
+            "description": "Partial content for a ranged request"
+          },
+          "401": {
+            "description": "Missing, expired or wrong token"
+          },
+          "502": {
+            "description": "Upstream fetch failed"
+          }
+        },
+        "summary": "Proxies audio bytes from an upstream URL — the online server's tokenized\n`/stream/{token}/{id}` — so a cast device on the LAN can play a track that\nonly exists on the remote server. Range requests are forwarded upstream;\nthe upstream status (200/206) and range headers pass through unchanged.",
         "tags": [
           "Stream"
         ]

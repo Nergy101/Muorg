@@ -237,6 +237,88 @@ pub async fn stream_audio(
     }
 }
 
+// GET /castproxy/{token}  (no Bearer auth — token in path, like /stream)
+/// Proxies audio bytes from an upstream URL — the online server's tokenized
+/// `/stream/{token}/{id}` — so a cast device on the LAN can play a track that
+/// only exists on the remote server. Range requests are forwarded upstream;
+/// the upstream status (200/206) and range headers pass through unchanged.
+#[utoipa::path(
+    get,
+    path = "/castproxy/{token}",
+    tag = "Stream",
+    params(("token" = String, Path, description = "Token minted by `/api/cast/play` for an upstream `source_url`")),
+    responses(
+        (status = 200, description = "Proxied audio bytes", content_type = "audio/mpeg"),
+        (status = 206, description = "Partial content for a ranged request"),
+        (status = 401, description = "Missing, expired or wrong token"),
+        (status = 502, description = "Upstream fetch failed"),
+    ),
+)]
+pub async fn proxy_audio(
+    Path(token): Path<String>,
+    State(state): State<Arc<AppState>>,
+    req_headers: HeaderMap,
+) -> Response {
+    let source_url = match state.proxy_sources.get(&token) {
+        Some(u) => u,
+        None => {
+            tracing::warn!("castproxy: invalid token");
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+    };
+    // The token is bearer-style, so this route must never become a reader for
+    // non-HTTP schemes (file://, gopher://, …).
+    match reqwest::Url::parse(&source_url) {
+        Ok(u) if matches!(u.scheme(), "http" | "https") => {}
+        _ => {
+            tracing::warn!("castproxy: refusing non-http(s) source_url");
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+    }
+    let client = reqwest::Client::new();
+    let mut req = client.get(&source_url);
+    if let Some(range) = req_headers.get("range").and_then(|v| v.to_str().ok()) {
+        req = req.header(reqwest::header::RANGE, range);
+    }
+    let resp = match req.send().await {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!(error = %e, "castproxy: upstream fetch failed");
+            return StatusCode::BAD_GATEWAY.into_response();
+        }
+    };
+    let upstream_status = resp.status();
+    let mut headers = HeaderMap::new();
+    for name in [
+        reqwest::header::CONTENT_TYPE,
+        reqwest::header::CONTENT_LENGTH,
+        reqwest::header::CONTENT_RANGE,
+        reqwest::header::ACCEPT_RANGES,
+    ] {
+        if let Some(v) = resp.headers().get(&name) {
+            headers.insert(name, v.clone());
+        }
+    }
+    if headers.get(reqwest::header::CONTENT_TYPE).is_none() {
+        headers.insert(reqwest::header::CONTENT_TYPE, "audio/mpeg".parse().unwrap());
+    }
+    headers.insert(reqwest::header::ACCEPT_RANGES, "bytes".parse().unwrap());
+    let bytes = match resp.bytes().await {
+        Ok(b) => b,
+        Err(e) => {
+            tracing::warn!(error = %e, "castproxy: upstream body read failed");
+            return StatusCode::BAD_GATEWAY.into_response();
+        }
+    };
+    tracing::info!(bytes = bytes.len(), upstream = %upstream_status, "castproxy: served");
+    let status = if upstream_status == reqwest::StatusCode::PARTIAL_CONTENT {
+        StatusCode::PARTIAL_CONTENT
+    } else {
+        StatusCode::OK
+    };
+    (status, headers, bytes).into_response()
+}
+
 // GET /stream/flac/{token}/{id}  (no Bearer auth — same short-lived token as /stream)
 /// The track's original FLAC bytes, served 1:1 with `audio/flac` and byte
 /// ranges, so clients get the lossless file and can seek natively. Only

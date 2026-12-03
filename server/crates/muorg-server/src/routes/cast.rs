@@ -91,6 +91,49 @@ pub struct PlayBody {
     device_address: String,
     device_port: u16,
     track_id: i64,
+    // Track metadata, used to resolve the track in THIS library when the
+    // incoming track_id belongs to a different one (e.g. the online account):
+    // ids are per-database, so the id alone can miss or hit the wrong file.
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    artist: Option<String>,
+    #[serde(default)]
+    album: Option<String>,
+    #[serde(default)]
+    duration_secs: Option<i64>,
+    // Upstream stream URL (the online server's tokenized /stream URL) for when
+    // the track only exists remotely: the sidecar proxies it to the cast device
+    // over the LAN via /castproxy/{token}. A local metadata match still wins.
+    #[serde(default)]
+    source_url: Option<String>,
+}
+
+/// Resolve the local track to stream: metadata match first (title + artist,
+/// ranked by album/duration), then the raw track id for local-mode callers.
+/// Returns the local track id and its file path. Takes the db guard as a
+/// generic so this file needs no direct rusqlite dependency.
+fn resolve_cast_track(
+    conn: &impl std::ops::Deref<Target = muorg_core::DbConnection>,
+    body: &PlayBody,
+) -> Result<(i64, String), ApiError> {
+    if let (Some(title), Some(artist)) = (&body.title, &body.artist) {
+        let found = muorg_core::catalog::find_track_id_by_metadata(
+            conn,
+            title,
+            artist,
+            body.album.as_deref(),
+            body.duration_secs,
+        )?;
+        if let Some(id) = found {
+            if let Some(path) = muorg_core::catalog::get_track_path_by_id(conn, id)? {
+                return Ok((id, path));
+            }
+        }
+    }
+    let path = muorg_core::catalog::get_track_path_by_id(conn, body.track_id)?
+        .ok_or_else(|| ApiError::not_found(format!("Track {} not found", body.track_id)))?;
+    Ok((body.track_id, path))
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -132,17 +175,51 @@ pub async fn play(
     State(state): State<Arc<AppState>>,
     Json(body): Json<PlayBody>,
 ) -> Result<Json<CastPlayResponse>, ApiError> {
-    let track_path = {
-        let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
-        muorg_core::catalog::get_track_path_by_id(&conn, body.track_id)?
-            .ok_or_else(|| ApiError::not_found(format!("Track {} not found", body.track_id)))?
-    };
-
-    // 4-hour token — cast sessions can run for the duration of an album or playlist
-    let token = state.tokens.issue(body.track_id, 4 * 60 * 60);
     let lan_ip = local_ip_address::local_ip().map_err(|e| e.to_string())?;
-    let stream_url = cast_stream_url(&state, &lan_ip, body.track_id, &token);
-    let needs_transcode = muorg_core::metadata::needs_transcode(&track_path);
+
+    // Online-mode cast: the caller may pass the remote server's stream URL as
+    // source_url, for tracks that only exist there. When the same track is on
+    // local disk (metadata match), stream the local file instead — no internet
+    // hop, works offline.
+    let mut source_url = body.source_url.clone();
+    if source_url.is_some() {
+        if let (Some(title), Some(artist)) = (&body.title, &body.artist) {
+            let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
+            let local = muorg_core::catalog::find_track_id_by_metadata(
+                &conn,
+                title,
+                artist,
+                body.album.as_deref(),
+                body.duration_secs,
+            )?;
+            if let Some(id) = local {
+                if muorg_core::catalog::get_track_path_by_id(&conn, id)?.is_some() {
+                    source_url = None;
+                }
+            }
+        }
+    }
+
+    // 4-hour tokens — cast sessions can run for the duration of an album or playlist
+    let (stream_url, needs_transcode) = if let Some(source) = &source_url {
+        match reqwest::Url::parse(source) {
+            Ok(u) if matches!(u.scheme(), "http" | "https") => {}
+            _ => return Err(ApiError::bad_request("source_url must be an http(s) URL")),
+        }
+        let token = state.proxy_sources.issue(source.clone(), 4 * 60 * 60);
+        let port = state.stream_port.unwrap_or(state.server_port);
+        (format!("http://{lan_ip}:{port}/castproxy/{token}"), false)
+    } else {
+        let (track_id, track_path) = {
+            let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
+            resolve_cast_track(&conn, &body)?
+        };
+        let token = state.tokens.issue(track_id, 4 * 60 * 60);
+        (
+            cast_stream_url(&state, &lan_ip, track_id, &token),
+            muorg_core::metadata::needs_transcode(&track_path),
+        )
+    };
 
     // The server reads its own state for GET /api/cast/status, so it has
     // nothing to be pushed.

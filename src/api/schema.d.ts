@@ -1142,6 +1142,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/castproxy/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Proxies audio bytes from an upstream URL — the online server's tokenized
+         *     `/stream/{token}/{id}` — so a cast device on the LAN can play a track that
+         *     only exists on the remote server. Range requests are forwarded upstream;
+         *     the upstream status (200/206) and range headers pass through unchanged.
+         */
+        get: operations["proxy_audio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/stream/{token}/{id}": {
         parameters: {
             query?: never;
@@ -1494,9 +1516,15 @@ export interface components {
             backup_before_write?: boolean | null;
         };
         PlayBody: {
+            album?: string | null;
+            artist?: string | null;
             device_address: string;
             /** Format: int32 */
             device_port: number;
+            /** Format: int64 */
+            duration_secs?: number | null;
+            source_url?: string | null;
+            title?: string | null;
             /** Format: int64 */
             track_id: number;
         };
@@ -4398,6 +4426,50 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+        };
+    };
+    proxy_audio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Token minted by `/api/cast/play` for an upstream `source_url` */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Proxied audio bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/mpeg": unknown;
+                };
+            };
+            /** @description Partial content for a ranged request */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, expired or wrong token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Upstream fetch failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

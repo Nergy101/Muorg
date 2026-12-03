@@ -540,6 +540,54 @@ pub fn get_track_id_by_path(conn: &rusqlite::Connection, path: &str) -> Result<O
     }
 }
 
+/// Resolve a track in this library by metadata: title + artist, ranked by
+/// album agreement and then duration closeness. Track ids are per-database,
+/// so a caller holding a track id from a *different* library (e.g. the online
+/// account) cannot use the id here — it would miss or hit the wrong file.
+/// Returns the best matching live track id, if any.
+pub fn find_track_id_by_metadata(
+    conn: &rusqlite::Connection,
+    title: &str,
+    artist: &str,
+    album: Option<&str>,
+    duration_secs: Option<i64>,
+) -> Result<Option<i64>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, album, duration_secs FROM tracks
+             WHERE deleted_at IS NULL
+               AND lower(title) = lower(?1)
+               AND lower(coalesce(artist, '')) = lower(?2)",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([title, artist], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<i64>>(2)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut best: Option<(i64, i64)> = None;
+    for row in rows {
+        let (id, row_album, row_dur) = row.map_err(|e| e.to_string())?;
+        let album_rank = match album {
+            Some(a) if row_album.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(a)) => 0,
+            _ => 1,
+        };
+        let dur_rank = match (duration_secs, row_dur) {
+            (Some(want), Some(got)) => (want - got).abs(),
+            _ => 0,
+        };
+        let rank = album_rank * 1_000_000 + dur_rank;
+        if best.as_ref().is_none_or(|(r, _)| rank < *r) {
+            best = Some((rank, id));
+        }
+    }
+    Ok(best.map(|(_, id)| id))
+}
+
 /// `(path, mtime_secs)` for a live track. Lets callers that need both avoid a
 /// second query — the cover cache keys on `mtime_secs`.
 pub fn get_track_path_and_mtime_by_id(

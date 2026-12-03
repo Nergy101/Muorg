@@ -322,7 +322,12 @@ data class PatchMetadataBody(
 data class PlayBody(
     @SerialName("device_address") val deviceAddress: String,
     @SerialName("device_port") val devicePort: Int,
-    @SerialName("track_id") val trackId: Long
+    @SerialName("track_id") val trackId: Long,
+    val album: String? = null,
+    val artist: String? = null,
+    @SerialName("duration_secs") val durationSecs: Long? = null,
+    @SerialName("source_url") val sourceUrl: String? = null,
+    val title: String? = null
 )
 
 @Serializable

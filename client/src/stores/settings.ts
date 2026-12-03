@@ -11,6 +11,10 @@ export type AccentColor = "dynamic" | "green" | "blue" | "purple" | "orange" | "
 
 export type DefaultGroupBy = "none" | "artist" | "album";
 
+/** Which Library main view the sidebar "Library" item opens: album grid,
+ *  track table, or artist grid. */
+export type LibraryView = "albums" | "list" | "artists";
+
 export type TableDensity = "comfortable" | "compact" | "spacious";
 
 
@@ -47,6 +51,7 @@ export const DEFAULT_PATH_FORMAT_EXAMPLE_PATH =
 const ALLOWED_THEMES: ThemeId[] = ["dark", "light", "doom", "orkish", "auto"];
 const ALLOWED_ACCENTS: AccentColor[] = ["dynamic", "green", "blue", "purple", "orange", "red", "teal"];
 const ALLOWED_GROUP_BY: DefaultGroupBy[] = ["none", "artist", "album"];
+const ALLOWED_LIBRARY_VIEWS: LibraryView[] = ["albums", "list", "artists"];
 const ALLOWED_DENSITY: TableDensity[] = ["comfortable", "compact", "spacious"];
 const ALLOWED_REPLAYGAIN_MODE: ReplayGainMode[] = ["off", "track", "album"];
 const ALLOWED_LIBRARY_LAYOUT_MODES: LibraryLayoutMode[] = ["table", "album_grid"];
@@ -135,6 +140,10 @@ function coerceAccent(v: unknown): AccentColor {
 function coerceGroupBy(v: unknown): DefaultGroupBy {
   if (typeof v === "string" && ALLOWED_GROUP_BY.includes(v as DefaultGroupBy)) return v as DefaultGroupBy;
   return "album";
+}
+function coerceLibraryView(v: unknown): LibraryView {
+  if (typeof v === "string" && ALLOWED_LIBRARY_VIEWS.includes(v as LibraryView)) return v as LibraryView;
+  return "albums";
 }
 function coerceBool(v: unknown, def: boolean): boolean {
   if (v === true || v === false) return v;
@@ -287,6 +296,7 @@ export const useSettingsStore = defineStore("settings", {
     theme: "auto" as ThemeId,
     accentColor: "dynamic" as AccentColor,
     defaultGroupBy: "album" as DefaultGroupBy,
+    libraryView: "albums" as LibraryView,
     defaultGroupsExpanded: false,
     autoplayOnSelect: false,
     continuousPlayback: false,
@@ -386,6 +396,7 @@ export const useSettingsStore = defineStore("settings", {
         if ("theme" in data) this.theme = coerceTheme(data.theme);
         if ("accentColor" in data) this.accentColor = coerceAccent(data.accentColor);
         if ("defaultGroupBy" in data) this.defaultGroupBy = coerceGroupBy(data.defaultGroupBy);
+        if ("libraryView" in data) this.libraryView = coerceLibraryView(data.libraryView);
         if ("defaultGroupsExpanded" in data) this.defaultGroupsExpanded = coerceBool(data.defaultGroupsExpanded, false);
         if ("autoplayOnSelect" in data) this.autoplayOnSelect = coerceBool(data.autoplayOnSelect, false);
         if ("continuousPlayback" in data) this.continuousPlayback = coerceBool(data.continuousPlayback, false);
@@ -482,6 +493,7 @@ export const useSettingsStore = defineStore("settings", {
           theme: this.theme,
           accentColor: this.accentColor,
           defaultGroupBy: this.defaultGroupBy,
+          libraryView: this.libraryView,
           defaultGroupsExpanded: this.defaultGroupsExpanded,
           autoplayOnSelect: this.autoplayOnSelect,
           continuousPlayback: this.continuousPlayback,
@@ -648,6 +660,10 @@ export const useSettingsStore = defineStore("settings", {
     },
     setDefaultGroupBy(value: DefaultGroupBy) {
       this.defaultGroupBy = value;
+      this.saveToFile();
+    },
+    setLibraryView(value: LibraryView) {
+      this.libraryView = coerceLibraryView(value);
       this.saveToFile();
     },
     setDefaultGroupsExpanded(value: boolean) {

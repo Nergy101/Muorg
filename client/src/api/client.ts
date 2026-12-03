@@ -22,7 +22,9 @@ export function setBackendMode(mode: "local" | "online") {
 }
 
 export function getLocalApiKey(): string {
-  return localStorage.getItem(LOCAL_API_KEY_KEY) ?? LOCAL_API_KEY_DEFAULT;
+  // `||`, not `??`: localStorage can hold an empty string (e.g. written by an
+  // older build), and an empty bearer token makes the sidecar answer 401.
+  return localStorage.getItem(LOCAL_API_KEY_KEY) || LOCAL_API_KEY_DEFAULT;
 }
 
 export function setLocalApiKey(key: string) {

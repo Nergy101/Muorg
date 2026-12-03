@@ -9,8 +9,28 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
-import { api } from "./client";
+import { api, getBackendMode, getLocalApiKey, streamUrl } from "./client";
+import { createApi, createTransport } from "@shared/api";
+import type { CatalogTrack } from "../types";
 import type { CastSessionStatus, CastDevice } from "../stores/cast";
+
+/**
+ * Cast sessions must always be driven by the LOCAL sidecar: the Chromecast
+ * lives on this machine's LAN, so a remote server (online mode) can never
+ * reach it and the session would hang in "connecting". Only discovery is
+ * Tauri-local mDNS; everything below goes to the sidecar regardless of the
+ * configured backend mode.
+ *
+ * Note the explicit 127.0.0.1, not "localhost": the sidecar binds IPv4 only,
+ * and a webview resolving localhost to ::1 would fail before reaching it.
+ */
+const LOCAL_CAST_URL = "http://127.0.0.1:7700";
+const localApi = createApi(
+  createTransport({
+    baseUrl: () => LOCAL_CAST_URL,
+    apiKey: () => getLocalApiKey(),
+  }),
+);
 
 export interface CastStatusResponse {
   session: CastSessionStatus;
@@ -36,7 +56,7 @@ export async function stopDiscovery(): Promise<void> {
 // ── Session: the sidecar's /api/cast/* routes ────────────────────────────────
 
 export function getStatus(): Promise<CastStatusResponse> {
-  return api.castStatus() as Promise<CastStatusResponse>;
+  return localApi.castStatus() as Promise<CastStatusResponse>;
 }
 
 /**
@@ -44,33 +64,42 @@ export function getStatus(): Promise<CastStatusResponse> {
  * with; while polling {@link getStatus}, an active session whose `session_id`
  * differs from this one means another device took the session over.
  */
-export function castPlay(
+export async function castPlay(
   trackId: number,
   deviceAddress: string,
   devicePort: number,
+  track?: Pick<CatalogTrack, "title" | "artist" | "album" | "duration_secs">,
 ): Promise<string> {
-  return api.castPlay(deviceAddress, devicePort, trackId);
+  // Online mode: hand the sidecar the remote server's own stream URL for this
+  // track, so it can proxy it to the cast device over the LAN even when the
+  // file is not on local disk. (When it is, the sidecar streams the local file.)
+  let sourceUrl: string | undefined;
+  if (getBackendMode() === "online") {
+    const token = await api.getStreamToken(trackId);
+    sourceUrl = streamUrl(trackId, token);
+  }
+  return localApi.castPlay(deviceAddress, devicePort, trackId, track, sourceUrl);
 }
 
 export function castPause(): Promise<void> {
-  return api.castPause();
+  return localApi.castPause();
 }
 
 export function castResume(): Promise<void> {
-  return api.castResume();
+  return localApi.castResume();
 }
 
 export function castStop(): Promise<void> {
-  return api.castStop();
+  return localApi.castStop();
 }
 
 export function castSeek(
   positionSecs: number,
   wasPlaying: boolean,
 ): Promise<void> {
-  return api.castSeek(positionSecs, wasPlaying);
+  return localApi.castSeek(positionSecs, wasPlaying);
 }
 
 export function setCastVolume(level: number): Promise<void> {
-  return api.castSetVolume(level);
+  return localApi.castSetVolume(level);
 }

@@ -633,7 +633,7 @@ watch(
       if (castDevice) {
         castStore.setPendingCastResume(true);
         castApi
-          .castPlay(track.id, castDevice.address, castDevice.port)
+          .castPlay(track.id, castDevice.address, castDevice.port, track)
           .then((sessionId) => castStore.setSessionId(sessionId))
           .catch((e: unknown) => {
             console.error("[Cast] cast_play on track change:", e);

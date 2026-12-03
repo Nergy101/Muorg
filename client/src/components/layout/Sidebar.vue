@@ -171,6 +171,11 @@ const activeName = computed(() =>
 );
 
 function go(id: ViewName) {
+  // The Library nav item opens the configured library layout view.
+  if (id === "albums") {
+    navigate({ name: settingsStore.libraryView });
+    return;
+  }
   navigate({ name: id });
 }
 

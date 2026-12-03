@@ -3,8 +3,8 @@ mod db;
 pub use db::{
     add_tracks_to_playlist, batch_update_track_metadata, compute_content_hash,
     content_hash_from_parts, count_tracks, create_playlist, create_profile, create_smart_playlist,
-    delete_playlist, delete_profile, delete_track, ensure_favorites_playlist, gc_deleted_tracks,
-    get_latest_track_backup,
+    delete_playlist, delete_profile, delete_track, ensure_favorites_playlist,
+    find_track_id_by_metadata, gc_deleted_tracks, get_latest_track_backup,
     get_library_stats, get_listening_summary, get_listening_summary_profile,
     get_listening_time_by_week, get_listening_time_by_week_profile, get_play_clock,
     get_play_clock_profile,

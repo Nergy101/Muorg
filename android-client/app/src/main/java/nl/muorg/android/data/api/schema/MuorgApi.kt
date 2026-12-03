@@ -718,6 +718,19 @@ interface MuorgApi {
     ): Response<TokenResponse>
 
     /**
+     * Proxies audio bytes from an upstream URL — the online server's tokenized
+     * `/stream/{token}/{id}` — so a cast device on the LAN can play a track that
+     * only exists on the remote server. Range requests are forwarded upstream;
+     * the upstream status (200/206) and range headers pass through unchanged.
+     *
+     * `GET /castproxy/{token}`
+     */
+    @GET("castproxy/{token}")
+    suspend fun proxyAudio(
+        @Path("token") token: String,
+    ): Response<ResponseBody>
+
+    /**
      * The track's original FLAC bytes, served 1:1 with `audio/flac` and byte
      * ranges, so clients get the lossless file and can seek natively. Only
      * available when the track is a FLAC and `[transcoding] downgrade_flac_to_mp3`

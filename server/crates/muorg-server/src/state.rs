@@ -50,6 +50,50 @@ impl StreamTokens {
     }
 }
 
+/// Tokens for `GET /castproxy/{token}`: each maps to an upstream URL the
+/// server fetches and re-streams to a cast device on the LAN (used when the
+/// app is in online mode and the track only exists on the remote server).
+pub struct ProxySources {
+    inner: Mutex<HashMap<String, ProxySource>>,
+}
+
+struct ProxySource {
+    source_url: String,
+    expires_at: Instant,
+}
+
+impl Default for ProxySources {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ProxySources {
+    pub fn new() -> Self {
+        Self { inner: Mutex::new(HashMap::new()) }
+    }
+
+    pub fn issue(&self, source_url: String, ttl_secs: u64) -> String {
+        let token = Uuid::new_v4().to_string();
+        let mut map = self.inner.lock().unwrap();
+        map.retain(|_, v| v.expires_at > Instant::now());
+        map.insert(token.clone(), ProxySource {
+            source_url,
+            expires_at: Instant::now() + Duration::from_secs(ttl_secs),
+        });
+        token
+    }
+
+    /// The live upstream URL for `token`, if any.
+    pub fn get(&self, token: &str) -> Option<String> {
+        let map = self.inner.lock().unwrap();
+        match map.get(token) {
+            Some(entry) if entry.expires_at > Instant::now() => Some(entry.source_url.clone()),
+            _ => None,
+        }
+    }
+}
+
 /// Cache key for a transcoded track: identity plus the source's mtime, so a
 /// re-scanned/re-uploaded file with the same id does not serve stale bytes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -177,6 +221,7 @@ pub struct AppState {
     pub auto_tag: AutoTagService,
     pub api_key: String,
     pub tokens: StreamTokens,
+    pub proxy_sources: ProxySources,
     pub transcoding_config: TranscodingConfig,
     pub transcode_cache: TranscodeCache,
     pub thumbnail_cache: ThumbnailCache,
@@ -231,6 +276,7 @@ impl AppState {
             auto_tag: AutoTagService::new(),
             api_key,
             tokens: StreamTokens::new(),
+            proxy_sources: ProxySources::new(),
             transcoding_config,
             transcode_cache: TranscodeCache::new(24),
             thumbnail_cache: ThumbnailCache::new(512),
