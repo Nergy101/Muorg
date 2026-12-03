@@ -18,6 +18,7 @@ import * as catalogApi from "../../../api/catalog";
 import { useCatalogStore } from "../../../stores/catalog";
 import { useSettingsStore } from "../../../stores/settings";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
+import BrandIcon from "../../shared/BrandIcon.vue";
 import packageJson from "../../../../package.json";
 
 const settingsStore = useSettingsStore();
@@ -522,8 +523,28 @@ async function copyPathToClipboard(path: string) {
                     @mouseenter="showLinkTooltip('https://tauri.app', $event)"
                     @mouseleave="hideLinkTooltip"
                   >
-                    <FeatherIcon name="box" class="h-3.5 w-3.5 shrink-0" />
-                    Tauri, Vue &amp; Rust
+                    <BrandIcon name="tauri" class="h-3.5 w-3.5 shrink-0" />
+                    Tauri
+                  </button>
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 text-left underline decoration-dotted underline-offset-2 hover:text-on-surface"
+                    @click="openReleaseUrl('https://vuejs.org')"
+                    @mouseenter="showLinkTooltip('https://vuejs.org', $event)"
+                    @mouseleave="hideLinkTooltip"
+                  >
+                    <BrandIcon name="vue" class="h-3.5 w-3.5 shrink-0" />
+                    Vue
+                  </button>
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 text-left underline decoration-dotted underline-offset-2 hover:text-on-surface"
+                    @click="openReleaseUrl('https://www.rust-lang.org')"
+                    @mouseenter="showLinkTooltip('https://www.rust-lang.org', $event)"
+                    @mouseleave="hideLinkTooltip"
+                  >
+                    <BrandIcon name="rust" class="h-3.5 w-3.5 shrink-0" />
+                    Rust
                   </button>
                   <button
                     type="button"
@@ -542,7 +563,7 @@ async function copyPathToClipboard(path: string) {
                     @mouseenter="showLinkTooltip('https://www.sqlite.org', $event)"
                     @mouseleave="hideLinkTooltip"
                   >
-                    <FeatherIcon name="database" class="h-3.5 w-3.5 shrink-0" />
+                    <BrandIcon name="sqlite" class="h-3.5 w-3.5 shrink-0" />
                     SQLite
                   </button>
                   <button
@@ -552,8 +573,28 @@ async function copyPathToClipboard(path: string) {
                     @mouseenter="showLinkTooltip('https://tailwindcss.com', $event)"
                     @mouseleave="hideLinkTooltip"
                   >
-                    <FeatherIcon name="wind" class="h-3.5 w-3.5 shrink-0" />
+                    <BrandIcon name="tailwind" class="h-3.5 w-3.5 shrink-0" />
                     Tailwind CSS
+                  </button>
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 text-left underline decoration-dotted underline-offset-2 hover:text-on-surface"
+                    @click="openReleaseUrl('https://github.com/Nergy101/Muorg')"
+                    @mouseenter="showLinkTooltip('https://github.com/Nergy101/Muorg', $event)"
+                    @mouseleave="hideLinkTooltip"
+                  >
+                    <BrandIcon name="github" class="h-3.5 w-3.5 shrink-0" />
+                    GitHub
+                  </button>
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 text-left underline decoration-dotted underline-offset-2 hover:text-on-surface"
+                    @click="openReleaseUrl('https://mistral.ai')"
+                    @mouseenter="showLinkTooltip('https://mistral.ai', $event)"
+                    @mouseleave="hideLinkTooltip"
+                  >
+                    <BrandIcon name="mistral" class="h-3.5 w-3.5 shrink-0" />
+                    Mistral
                   </button>
                   <button
                     type="button"
