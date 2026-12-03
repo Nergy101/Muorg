@@ -17,21 +17,25 @@ describe("CastButton active state", () => {
     vi.clearAllMocks();
   });
 
-  it("shows the accent color while casting", () => {
+  it("shows the filled cast icon while casting", () => {
     const cast = useCastStore();
     cast.castStatus = { status: "playing", positionSecs: 0 };
     const wrapper = mount(CastButton, { attachTo: document.body });
-    expect(wrapper.find("button").classes()).toContain("text-accent");
+    const classes = wrapper.find("button").classes();
+    expect(classes).toContain("text-on-surface");
+    expect(classes).not.toContain("text-accent");
+    // the -fill mage icon is the only one whose paths carry fill="currentColor"
+    expect(wrapper.find("button").html()).toContain('fill="currentColor"');
     wrapper.unmount();
   });
 
-  it("is neutral when idle", () => {
+  it("is neutral with the outline icon when idle", () => {
     const cast = useCastStore();
     cast.castStatus = { status: "idle" };
     const wrapper = mount(CastButton, { attachTo: document.body });
     const classes = wrapper.find("button").classes();
-    expect(classes).not.toContain("text-accent");
     expect(classes).toContain("text-on-surface-variant");
+    expect(wrapper.find("button").html()).not.toContain('fill="currentColor"');
     wrapper.unmount();
   });
 });

@@ -1048,7 +1048,7 @@ onUnmounted(() => {
         >
           <FeatherIcon name="layers" class="h-4 w-4" />
         </button>
-        <div class="player-bar-cast [&_button]:!text-[var(--p-on)] [&_button.text-accent]:!text-accent [&_button:hover]:!bg-white/10">
+        <div class="player-bar-cast [&_button]:!text-[var(--p-on)] [&_button:hover]:!bg-white/10">
           <CastButton />
         </div>
         <button

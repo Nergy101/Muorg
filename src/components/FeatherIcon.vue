@@ -25,6 +25,7 @@ const MAGE_NAMES: Record<string, string> = {
   "box": "box",
   "briefcase": "briefcase",
   "cast": "screencast",
+  "cast-fill": "screencast-fill",
   "check": "check",
   "check-circle": "check-circle",
   "chevron-down": "chevron-down",
