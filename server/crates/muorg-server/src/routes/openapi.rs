@@ -80,6 +80,7 @@ the first page, not the catalog. Follow `X-Total-Count`.",
         crate::routes::stats::get_top_albums_time,
         crate::routes::stats::get_listening_time,
         crate::routes::stats::get_play_clock,
+        crate::routes::stats::get_play_timeline,
         // Tracks
         crate::routes::tracks::get_cover,
         crate::routes::tracks::get_lyrics,

@@ -91,6 +91,32 @@ export async function clearCoverCacheDir(): Promise<void> {
   await invoke("clear_cache");
 }
 
+export interface CoverCacheInfo {
+  dir: string;
+  size_bytes: number;
+  file_count: number;
+}
+
+/** Size and location of the on-disk cover cache (local sidecar only). */
+export async function getCoverCacheInfo(): Promise<CoverCacheInfo> {
+  return invoke("cover_cache_info");
+}
+
+export interface DeletedTracksInfo {
+  count: number;
+  db_path: string;
+}
+
+/** Count of soft-deleted tracks pending purge, plus the catalog DB path. */
+export async function getDeletedTracksInfo(): Promise<DeletedTracksInfo> {
+  return invoke("deleted_tracks_info");
+}
+
+/** Open a path in the OS file manager (Finder/Explorer). */
+export async function openInFileManager(path: string): Promise<void> {
+  await invoke("open_in_file_manager", { path });
+}
+
 /**
  * Q3: hard-delete all soft-deleted tracks and their orphaned roots immediately,
  * bypassing the 30-day grace period. Destructive — confirm with the user first.

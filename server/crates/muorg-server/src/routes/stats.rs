@@ -17,7 +17,8 @@ use crate::routes::dto::ErrorResponse;
 use crate::routes::ApiError;
 use crate::state::AppState;
 use muorg_core::catalog::{
-    ClockBucket, ListeningSummary, ListeningWeek, TopAlbumStat, TopArtistStat, TopTrackStat,
+    ClockBucket, ListeningSummary, ListeningWeek, PlayEvent, TopAlbumStat, TopArtistStat,
+    TopTrackStat,
 };
 
 #[derive(Deserialize, Default, utoipa::IntoParams)]
@@ -222,6 +223,32 @@ pub async fn get_play_clock(
     let profiles = parse_profiles(params.profiles.as_deref())?;
     let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
     Ok(Json(muorg_core::catalog::get_play_clock_profile(
+        &conn,
+        params.days.unwrap_or(30),
+        profiles.as_deref(),
+    )?))
+}
+
+/// Raw play events (timestamp + listened seconds) inside the window, oldest
+/// first. Powers client-side streaks, session stats and weekday×hour heatmaps.
+#[utoipa::path(
+    get,
+    path = "/api/stats/timeline",
+    tag = "Catalog / Stats",
+    params(WindowQuery),
+    responses(
+        (status = 200, description = "Play events in the window, oldest first", body = Vec<PlayEvent>),
+        (status = 401, description = "Missing or invalid API key", body = ErrorResponse),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn get_play_timeline(
+    State(state): State<Arc<AppState>>,
+    Query(params): Query<WindowQuery>,
+) -> Result<Json<Vec<PlayEvent>>, ApiError> {
+    let profiles = parse_profiles(params.profiles.as_deref())?;
+    let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
+    Ok(Json(muorg_core::catalog::get_play_timeline_profile(
         &conn,
         params.days.unwrap_or(30),
         profiles.as_deref(),

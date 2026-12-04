@@ -859,6 +859,25 @@
         ],
         "type": "object"
       },
+      "PlayEvent": {
+        "description": "A single play event: unix timestamp + how much of the track was listened to.",
+        "properties": {
+          "listening_secs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "played_at": {
+            "description": "Unix timestamp (seconds) of when the play started.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "played_at",
+          "listening_secs"
+        ],
+        "type": "object"
+      },
       "Playlist": {
         "properties": {
           "icon": {
@@ -4095,6 +4114,72 @@
           }
         ],
         "summary": "Listening totals for the window: plays, seconds listened, and how many\ndistinct tracks, artists and albums that covered.",
+        "tags": [
+          "Catalog / Stats"
+        ]
+      }
+    },
+    "/api/stats/timeline": {
+      "get": {
+        "operationId": "get_play_timeline",
+        "parameters": [
+          {
+            "description": "Look-back window in days. Default 30.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Comma-separated profile ids (NER-326). Absent or empty covers all.",
+            "in": "query",
+            "name": "profiles",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlayEvent"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Play events in the window, oldest first"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Raw play events (timestamp + listened seconds) inside the window, oldest\nfirst. Powers client-side streaks, session stats and weekday×hour heatmaps.",
         "tags": [
           "Catalog / Stats"
         ]

@@ -71,6 +71,7 @@ const CALLS: [string, (a: MuorgApi) => Promise<unknown>, string, string, unknown
   ["getTopAlbumsByTime", (a) => a.getTopAlbumsByTime(5, 7), "GET", "/api/stats/top/albums?limit=5&days=7"],
   ["getListeningTime", (a) => a.getListeningTime(8), "GET", "/api/stats/listening-time?weeks=8"],
   ["getPlayClock", (a) => a.getPlayClock(7), "GET", "/api/stats/clock?days=7"],
+  ["getPlayTimeline", (a) => a.getPlayTimeline(7), "GET", "/api/stats/timeline?days=7"],
 
   // Tracks
   ["getMetadata", (a) => a.getMetadata(3), "GET", "/api/tracks/3/metadata"],
@@ -285,6 +286,7 @@ const CALLS: [string, (a: MuorgApi) => Promise<unknown>, string, string, unknown
   ["browse (path)", (a) => a.browse("/music/rock"), "GET", "/api/admin/browse?path=%2Fmusic%2Frock"],
   ["getBackupDirectory", (a) => a.getBackupDirectory(), "GET", "/api/admin/backup-directory"],
   ["getServerConfig", (a) => a.getServerConfig(), "GET", "/api/admin/config"],
+  ["getAdminHealth", (a) => a.getAdminHealth(), "GET", "/api/admin/health"],
   [
     "rescan (one root)",
     (a) => a.rescan("/music"),

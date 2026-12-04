@@ -509,6 +509,18 @@ interface MuorgApi {
     ): Response<ListeningSummary>
 
     /**
+     * Raw play events (timestamp + listened seconds) inside the window, oldest
+     * first. Powers client-side streaks, session stats and weekday×hour heatmaps.
+     *
+     * `GET /api/stats/timeline`
+     */
+    @GET("api/stats/timeline")
+    suspend fun getPlayTimeline(
+        @Query("days") days: Long? = null,
+        @Query("profiles") profiles: String? = null,
+    ): Response<List<PlayEvent>>
+
+    /**
      * Top albums inside the window, ranked by seconds listened (plays break ties).
      *
      * `GET /api/stats/top/albums`

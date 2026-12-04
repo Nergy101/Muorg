@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import FeatherIcon from "@shared/components/FeatherIcon.vue";
 
 const props = defineProps<{
   modelValue: number | null;
@@ -38,24 +39,15 @@ function select(star: number) {
       @mouseenter="!readonly && (hovered = star)"
       @click="select(star)"
     >
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        viewBox="0 0 24 24"
+      <FeatherIcon
+        :name="(hovered !== null ? star <= hovered : star <= (modelValue ?? 0)) && !partial ? 'star-fill' : 'star'"
         class="h-4 w-4 transition-colors"
         :class="
           (hovered !== null ? star <= hovered : star <= (modelValue ?? 0))
-            ? (partial ? 'fill-transparent text-amber-400' : 'fill-amber-400 text-amber-400')
-            : 'fill-transparent text-on-surface-variant'
+            ? 'text-amber-400'
+            : 'text-on-surface-variant'
         "
-        stroke="currentColor"
-        stroke-width="1.5"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <polygon
-          points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"
-        />
-      </svg>
+      />
     </button>
   </div>
 </template>

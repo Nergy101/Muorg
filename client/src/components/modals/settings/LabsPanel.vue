@@ -1,7 +1,8 @@
 <template>
   <div>
-    <h3 class="mb-2 text-[13px] font-bold uppercase tracking-wider text-on-surface-variant">
-      Enable AI features
+    <h3 class="mb-2 flex items-center gap-1.5 text-[13px] font-bold uppercase tracking-wider text-on-surface-variant">
+      <FeatherIcon name="sparkles" class="h-4 w-4" />
+      AI features
     </h3>
     <div class="flex items-start gap-3">
       <label class="flex cursor-pointer items-center gap-2 text-sm font-medium text-on-surface">
@@ -11,6 +12,7 @@
           class="rounded border-outline"
           @change="onMasterToggle(($event.target as HTMLInputElement).checked)"
         />
+        <FeatherIcon name="sparkles" class="h-4 w-4 text-on-surface-variant" />
         Enable AI features
       </label>
     </div>
@@ -28,6 +30,7 @@
           class="rounded border-outline"
           @change="onModelToggle('needle', ($event.target as HTMLInputElement).checked)"
         />
+        <FeatherIcon name="robot-happy" class="h-4 w-4 text-on-surface-variant" />
         Needle
       </label>
       <p class="mt-1 text-xs text-on-surface-variant">
@@ -47,6 +50,7 @@
           class="rounded border-outline"
           @change="onModelToggle('whistle', ($event.target as HTMLInputElement).checked)"
         />
+        <FeatherIcon name="microphone" class="h-4 w-4 text-on-surface-variant" />
         Whistle
       </label>
       <p class="mt-1 text-xs text-on-surface-variant">

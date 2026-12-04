@@ -119,6 +119,91 @@ pub async fn purge_deleted_tracks(catalog: State<'_, Arc<Catalog>>) -> Result<()
     muorg_core::catalog::gc_deleted_tracks(&conn, 0)
 }
 
+/// Open a path in the OS file manager (Finder on macOS, Explorer on Windows,
+/// xdg-open on Linux). `file://` URLs through the shell plugin are unreliable,
+/// so this shells out directly.
+#[tauri::command]
+pub async fn open_in_file_manager(path: String) -> Result<(), String> {
+    let p = Path::new(&path);
+    // Reveal the file itself where supported; otherwise open its parent dir.
+    let target = if p.is_file() { p } else { p };
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg("-R").arg(target).spawn().map(|_| ());
+    #[cfg(target_os = "windows")]
+    let result = std::process::Command::new("explorer").arg("/select,").arg(target).spawn().map(|_| ());
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    let result = std::process::Command::new("xdg-open")
+        .arg(target.parent().unwrap_or(target))
+        .spawn()
+        .map(|_| ());
+    result.map_err(|e| format!("Could not open file manager: {}", e))
+}
+
+#[derive(Serialize)]
+pub struct CoverCacheInfo {
+    pub dir: String,
+    pub size_bytes: u64,
+    pub file_count: u64,
+}
+
+/// Size and location of the on-disk cover art cache (app data dir / covers).
+#[tauri::command]
+pub async fn cover_cache_info(app: tauri::AppHandle) -> Result<CoverCacheInfo, String> {
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Could not determine app data directory: {}", e))?;
+    let dir = app_data.join("covers");
+    let mut size_bytes = 0u64;
+    let mut file_count = 0u64;
+    if dir.is_dir() {
+        for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path.is_file() {
+                size_bytes += path.metadata().map(|m| m.len()).unwrap_or(0);
+                file_count += 1;
+            }
+        }
+    }
+    Ok(CoverCacheInfo {
+        dir: dir.display().to_string(),
+        size_bytes,
+        file_count,
+    })
+}
+
+#[derive(Serialize)]
+pub struct DeletedTracksInfo {
+    /// Number of soft-deleted track rows still in the catalog (pending purge).
+    pub count: i64,
+    /// Path of the SQLite database holding those rows.
+    pub db_path: String,
+}
+
+/// How many soft-deleted tracks are pending purge, and where the catalog DB lives.
+#[tauri::command]
+pub async fn deleted_tracks_info(
+    app: tauri::AppHandle,
+    catalog: State<'_, Arc<Catalog>>,
+) -> Result<DeletedTracksInfo, String> {
+    let conn = catalog.db.lock().map_err(|e| e.to_string())?;
+    let count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM tracks WHERE deleted_at IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Could not determine app data directory: {}", e))?;
+    Ok(DeletedTracksInfo {
+        count,
+        db_path: app_data.join("muorg.db").display().to_string(),
+    })
+}
+
 /// Cover art data returned to the frontend so it can use the correct MIME type in data URLs
 /// (e.g. image/png) and show dimensions/size. Using the wrong MIME type (e.g. image/jpeg for PNG)
 /// can prevent dimensions from loading and cause inconsistent display in table vs group headers.

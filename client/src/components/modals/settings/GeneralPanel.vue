@@ -13,17 +13,10 @@ import { check } from "@tauri-apps/plugin-updater";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { open as openShell } from "@tauri-apps/plugin-shell";
-import { storeToRefs } from "pinia";
 import * as catalogApi from "../../../api/catalog";
-import { useCatalogStore } from "../../../stores/catalog";
-import { useSettingsStore } from "../../../stores/settings";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import BrandIcon from "../../shared/BrandIcon.vue";
 import packageJson from "../../../../package.json";
-
-const settingsStore = useSettingsStore();
-const catalogStore = useCatalogStore();
-const { navWrap, navFocusFollowsMouse } = storeToRefs(settingsStore);
 
 const appVersion = packageJson.version;
 
@@ -124,43 +117,6 @@ async function restartAfterUpdate() {
   await relaunch();
 }
 
-const clearCacheStatus = ref<"idle" | "clearing" | "done" | "error">("idle");
-const clearCacheError = ref<string | null>(null);
-
-/** Q3: "Clear cache" clears only the cover art cache (in-memory + on-disk). */
-async function clearCache() {
-  clearCacheStatus.value = "clearing";
-  clearCacheError.value = null;
-  try {
-    catalogStore.clearCoverCache();
-    await catalogApi.clearCoverCacheDir();
-    clearCacheStatus.value = "done";
-  } catch (e) {
-    clearCacheError.value = e instanceof Error ? e.message : String(e);
-    clearCacheStatus.value = "error";
-  }
-}
-
-const purgeStatus = ref<"idle" | "purging" | "done" | "error">("idle");
-const purgeError = ref<string | null>(null);
-
-/** Q3: hard-delete soft-deleted tracks. Destructive — confirm first. */
-async function purgeRemovedTracks() {
-  const proceed = confirm(
-    "Permanently delete all tracks from removed folders? This cannot be undone, and playlists that reference them will lose those entries.",
-  );
-  if (!proceed) return;
-  purgeStatus.value = "purging";
-  purgeError.value = null;
-  try {
-    await catalogApi.purgeDeletedTracks();
-    purgeStatus.value = "done";
-  } catch (e) {
-    purgeError.value = e instanceof Error ? e.message : String(e);
-    purgeStatus.value = "error";
-  }
-}
-
 const settingsFilePath = ref<string | null>(null);
 onMounted(async () => {
   try {
@@ -169,11 +125,19 @@ onMounted(async () => {
   } catch {
     settingsFilePath.value = null;
   }
+  // Check for updates automatically once whenever this section is opened.
+  void checkForUpdates();
 });
+
+const pathCopied = ref(false);
+let pathCopiedTimeout: ReturnType<typeof setTimeout> | null = null;
 
 async function copyPathToClipboard(path: string) {
   try {
     await navigator.clipboard.writeText(path);
+    pathCopied.value = true;
+    if (pathCopiedTimeout) clearTimeout(pathCopiedTimeout);
+    pathCopiedTimeout = setTimeout(() => (pathCopied.value = false), 1500);
   } catch {
     // Clipboard access can be denied; copying a path is not worth an error.
   }
@@ -191,6 +155,16 @@ async function copyPathToClipboard(path: string) {
                 />
                 General
               </p>
+              <button
+                type="button"
+                class="-mt-2 mb-2 inline-flex items-center gap-1 text-[11px] text-on-surface-variant underline decoration-dotted underline-offset-2 hover:text-on-surface"
+                @click="openReleaseUrl('https://docs.muorg.nergy.space')"
+                @mouseenter="showLinkTooltip('https://docs.muorg.nergy.space', $event)"
+                @mouseleave="hideLinkTooltip"
+              >
+                <FeatherIcon name="book-text" class="h-3 w-3 shrink-0" />
+                Documentation (docs.muorg.nergy.space)
+              </button>
               <div class="settings-section">
                 <p
                   class="mb-2 flex items-center gap-2 text-xs font-semibold text-on-surface-variant"
@@ -202,26 +176,28 @@ async function copyPathToClipboard(path: string) {
                   Updates
                   <span class="ml-auto font-normal text-on-surface-variant">v{{ appVersion }}</span>
                 </p>
-                <button
-                  type="button"
-                  class="btn-outline !py-2 !text-xs"
-                  :disabled="updateCheckStatus === 'checking'"
-                  @click="checkForUpdates"
-                >
-                  <FeatherIcon name="refresh-cw" class="h-3.5 w-3.5" :class="updateCheckStatus === 'checking' ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'" />
-                  <span v-if="updateCheckStatus === 'checking'">Checking…</span>
-                  <span v-else>Check for updates</span>
-                </button>
-                <button
-                  type="button"
-                  class="mt-2 inline-flex items-center gap-1.5 text-[11px] text-on-surface-variant underline decoration-dotted underline-offset-2 hover:text-on-surface"
-                  @click="openReleaseUrl('https://github.com/Nergy101/Muorg/releases?q=desktop-v')"
-                  @mouseenter="showLinkTooltip('https://github.com/Nergy101/Muorg/releases?q=desktop-v', $event)"
-                  @mouseleave="hideLinkTooltip"
-                >
-                  <FeatherIcon name="github" class="h-3 w-3 shrink-0" />
-                  All desktop releases on GitHub
-                </button>
+                <div class="flex flex-col items-start gap-2">
+                  <button
+                    type="button"
+                    class="btn-outline !py-2 !text-xs"
+                    :disabled="updateCheckStatus === 'checking'"
+                    @click="checkForUpdates"
+                  >
+                    <FeatherIcon name="refresh-cw" class="h-3.5 w-3.5" :class="updateCheckStatus === 'checking' ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'" />
+                    <span v-if="updateCheckStatus === 'checking'">Checking…</span>
+                    <span v-else>Check for updates</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 text-[11px] text-on-surface-variant underline decoration-dotted underline-offset-2 hover:text-on-surface"
+                    @click="openReleaseUrl('https://github.com/Nergy101/Muorg/releases?q=desktop-v')"
+                    @mouseenter="showLinkTooltip('https://github.com/Nergy101/Muorg/releases?q=desktop-v', $event)"
+                    @mouseleave="hideLinkTooltip"
+                  >
+                    <FeatherIcon name="github" class="h-3 w-3 shrink-0" />
+                    All desktop releases on GitHub
+                  </button>
+                </div>
                 <div v-if="updateCheckStatus === 'up-to-date'" class="settings-uptodate-notice mt-3 rounded border p-2.5">
                   <p class="text-xs font-medium text-blue-300">Up to date</p>
                   <p class="mt-0.5 text-[11px] text-on-surface-variant">You're running the latest version of Muorg.</p>
@@ -290,137 +266,18 @@ async function copyPathToClipboard(path: string) {
                     class="btn-outline !py-1.5 !text-[11px]"
                     @click="copyPathToClipboard(settingsFilePath)"
                   >
-                    <FeatherIcon name="clipboard" class="h-3 w-3 shrink-0" />
-                    Copy path
+                    <FeatherIcon :name="pathCopied ? 'check' : 'clipboard'" class="h-3 w-3 shrink-0" />
+                    {{ pathCopied ? "Copied!" : "Copy path" }}
                   </button>
                   <button
                     type="button"
                     class="btn-outline !py-1.5 !text-[11px]"
-                    @click="openReleaseUrl(`file://${settingsFilePath}`)"
+                    @click="catalogApi.openInFileManager(settingsFilePath!)"
                   >
                     <FeatherIcon name="folder" class="h-3 w-3 shrink-0" />
                     Open in file manager
                   </button>
                 </div>
-              </div>
-
-              <div class="settings-section">
-                <p
-                  class="mb-1 flex items-center gap-2 text-xs font-semibold text-on-surface-variant"
-                >
-                  <FeatherIcon
-                    name="database"
-                    class="h-3.5 w-3.5 shrink-0 text-on-surface-variant"
-                  />
-                  Database cache
-                </p>
-                <p class="mb-2 text-xs text-on-surface-variant">
-                  Clears cached cover art only; covers are re-read from disk on
-                  demand. Safe to run any time.
-                </p>
-                <button
-                  type="button"
-                  class="btn-outline !py-2 !text-xs"
-                  :disabled="clearCacheStatus === 'clearing'"
-                  @click="clearCache"
-                >
-                  <FeatherIcon name="rotate-ccw" class="h-3.5 w-3.5" :class="clearCacheStatus === 'clearing' ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'" />
-                  <span v-if="clearCacheStatus === 'idle'">Clear cache</span>
-                  <span v-else-if="clearCacheStatus === 'clearing'"
-                    >Clearing…</span
-                  >
-                  <span v-else-if="clearCacheStatus === 'done'"
-                    >Cache cleared</span
-                  >
-                  <span v-else-if="clearCacheStatus === 'error'">Failed</span>
-                </button>
-                <p v-if="clearCacheError" class="mt-1 text-xs text-amber-400">
-                  {{ clearCacheError }}
-                </p>
-              </div>
-
-              <div class="settings-section">
-                <p
-                  class="mb-1 flex items-center gap-2 text-xs font-semibold text-on-surface-variant"
-                >
-                  <FeatherIcon
-                    name="trash-2"
-                    class="h-3.5 w-3.5 shrink-0 text-on-surface-variant"
-                  />
-                  Removed tracks
-                </p>
-                <p class="mb-2 text-xs text-on-surface-variant">
-                  Removed folders are kept in the database temporarily so
-                  playlists can be restored if the folder is re-added.
-                  Permanently delete them to free that space.
-                </p>
-                <button
-                  type="button"
-                  class="btn-outline !py-2 !text-xs !border-red-500/40 !text-red-300 hover:!bg-red-500/10"
-                  :disabled="purgeStatus === 'purging'"
-                  @click="purgeRemovedTracks"
-                >
-                  <FeatherIcon name="trash-2" class="h-3.5 w-3.5" />
-                  <span v-if="purgeStatus === 'idle'">Purge removed tracks</span>
-                  <span v-else-if="purgeStatus === 'purging'">Purging…</span>
-                  <span v-else-if="purgeStatus === 'done'">Purged</span>
-                  <span v-else-if="purgeStatus === 'error'">Failed</span>
-                </button>
-                <p v-if="purgeError" class="mt-1 text-xs text-amber-400">
-                  {{ purgeError }}
-                </p>
-              </div>
-
-              <div class="settings-section">
-                <p
-                  class="mb-1 flex items-center gap-2 text-xs font-semibold text-on-surface-variant"
-                >
-                  <FeatherIcon
-                    name="compass"
-                    class="h-3.5 w-3.5 shrink-0 text-on-surface-variant"
-                  />
-                  Navigation
-                </p>
-                <label
-                  class="flex cursor-pointer items-center gap-2 text-xs font-medium text-on-surface-variant"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="navWrap"
-                    class="rounded border-outline"
-                    @change="
-                      (e) =>
-                        settingsStore.setNavWrap(
-                          (e.target as HTMLInputElement).checked,
-                        )
-                    "
-                  />
-                  Wrap keyboard navigation
-                </label>
-                <p class="mt-0.5 text-xs text-on-surface-variant">
-                  When enabled, moving past the last item with the keyboard
-                  wraps around to the start (and vice versa).
-                </p>
-                <label
-                  class="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium text-on-surface-variant"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="navFocusFollowsMouse"
-                    class="rounded border-outline"
-                    @change="
-                      (e) =>
-                        settingsStore.setNavFocusFollowsMouse(
-                          (e.target as HTMLInputElement).checked,
-                        )
-                    "
-                  />
-                  Focus follows mouse
-                </label>
-                <p class="mt-0.5 text-xs text-on-surface-variant">
-                  When enabled, moving the mouse over items also updates the
-                  keyboard focus target.
-                </p>
               </div>
 
               <div class="settings-section border-t border-outline pt-4">

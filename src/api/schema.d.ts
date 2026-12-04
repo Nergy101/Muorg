@@ -802,6 +802,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stats/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Raw play events (timestamp + listened seconds) inside the window, oldest
+         *     first. Powers client-side streaks, session stats and weekday×hour heatmaps.
+         */
+        get: operations["get_play_timeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stats/top/albums": {
         parameters: {
             query?: never;
@@ -1528,6 +1548,16 @@ export interface components {
             /** Format: int64 */
             track_id: number;
         };
+        /** @description A single play event: unix timestamp + how much of the track was listened to. */
+        PlayEvent: {
+            /** Format: int64 */
+            listening_secs: number;
+            /**
+             * Format: int64
+             * @description Unix timestamp (seconds) of when the play started.
+             */
+            played_at: number;
+        };
         Playlist: {
             icon?: string | null;
             /** Format: int64 */
@@ -1799,6 +1829,7 @@ export type SchemaMetadataUpdate = components['schemas']['MetadataUpdate'];
 export type SchemaOkResponse = components['schemas']['OkResponse'];
 export type SchemaPatchMetadataBody = components['schemas']['PatchMetadataBody'];
 export type SchemaPlayBody = components['schemas']['PlayBody'];
+export type SchemaPlayEvent = components['schemas']['PlayEvent'];
 export type SchemaPlaylist = components['schemas']['Playlist'];
 export type SchemaPlaylistPinsBody = components['schemas']['PlaylistPinsBody'];
 export type SchemaPlaylistPinsResponse = components['schemas']['PlaylistPinsResponse'];
@@ -3598,6 +3629,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListeningSummary"];
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_play_timeline: {
+        parameters: {
+            query?: {
+                /** @description Look-back window in days. Default 30. */
+                days?: number | null;
+                /** @description Comma-separated profile ids (NER-326). Absent or empty covers all. */
+                profiles?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Play events in the window, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayEvent"][];
                 };
             };
             /** @description Missing or invalid API key */

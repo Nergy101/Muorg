@@ -330,6 +330,14 @@ data class PlayBody(
     val title: String? = null
 )
 
+/** A single play event: unix timestamp + how much of the track was listened to. */
+@Serializable
+data class PlayEvent(
+    @SerialName("listening_secs") val listeningSecs: Long,
+    /** Unix timestamp (seconds) of when the play started. */
+    @SerialName("played_at") val playedAt: Long
+)
+
 @Serializable
 data class Playlist(
     val id: Long,

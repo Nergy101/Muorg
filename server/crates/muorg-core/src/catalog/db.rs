@@ -2140,14 +2140,16 @@ pub fn get_top_albums_by_time_profile(
     params.push(rusqlite::types::Value::Integer(limit.clamp(1, 500)));
     let mut stmt = conn
         .prepare(&format!(
-            "SELECT MAX(COALESCE(t.album, '')) AS album, \
-                    MAX(COALESCE(t.album_artist, '')) AS album_artist, \
+            "SELECT CASE WHEN TRIM(COALESCE(t.album, '')) = '' THEN 'Unknown Album' ELSE TRIM(t.album) END AS album, \
+                    CASE WHEN TRIM(COALESCE(t.album_artist, t.artist, '')) = '' THEN 'Unknown Artist' ELSE TRIM(COALESCE(t.album_artist, t.artist, '')) END AS album_artist, \
                     COUNT(*) AS plays, \
                     COALESCE(SUM({lis}), 0) AS secs \
              FROM play_history ph \
              JOIN tracks t ON t.id = ph.track_id \
              WHERE ph.played_at >= ?1{profiles} \
-             GROUP BY LOWER(TRIM(COALESCE(t.album, ''))) || '|||' || LOWER(TRIM(COALESCE(t.album_artist, ''))) \
+             GROUP BY LOWER(CASE WHEN TRIM(COALESCE(t.album, '')) = '' THEN 'Unknown Album' ELSE TRIM(t.album) END) \
+                    || '|||' || \
+                      LOWER(CASE WHEN TRIM(COALESCE(t.album_artist, t.artist, '')) = '' THEN 'Unknown Artist' ELSE TRIM(COALESCE(t.album_artist, t.artist, '')) END) \
              ORDER BY secs DESC, plays DESC, MIN(ph.played_at) DESC \
              LIMIT ?",
             lis = LISTENED_SECS_SQL,
@@ -2265,6 +2267,53 @@ pub struct ClockBucket {
     pub hour: i64,
     pub plays: i64,
     pub listening_secs: i64,
+}
+
+/// A single play event: unix timestamp + how much of the track was listened to.
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PlayEvent {
+    /// Unix timestamp (seconds) of when the play started.
+    pub played_at: i64,
+    pub listening_secs: i64,
+}
+
+/// Raw play events inside the window, oldest first — enough to build streaks,
+/// session stats and weekday×hour heatmaps client-side.
+pub fn get_play_timeline_profile(
+    conn: &rusqlite::Connection,
+    days: i64,
+    profiles: Option<&[i64]>,
+) -> Result<Vec<PlayEvent>, String> {
+    let cutoff = window_cutoff(days)?;
+    let mut params: Vec<rusqlite::types::Value> =
+        vec![rusqlite::types::Value::Integer(cutoff)];
+    params.extend(profile_params(profiles));
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT ph.played_at, COALESCE({lis}, 0) \
+             FROM play_history ph \
+             JOIN tracks t ON t.id = ph.track_id \
+             WHERE ph.played_at >= ?1{profiles} \
+             ORDER BY ph.played_at",
+            lis = LISTENED_SECS_SQL,
+            profiles = profile_in_clause(profiles)
+        ))
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(rusqlite::params_from_iter(params.iter()), |r| {
+            Ok(PlayEvent {
+                played_at: r.get(0)?,
+                listening_secs: r.get(1)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+/// [`get_play_timeline_profile`] without profile scoping.
+pub fn get_play_timeline(conn: &rusqlite::Connection, days: i64) -> Result<Vec<PlayEvent>, String> {
+    get_play_timeline_profile(conn, days, None)
 }
 
 /// How listening is spread over the hours of the day, inside the window.

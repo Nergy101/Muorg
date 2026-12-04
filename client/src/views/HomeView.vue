@@ -10,6 +10,21 @@ import { useProfilesStore } from "../stores/profiles";
 
 const settings = useSettingsStore();
 const profilesStore = useProfilesStore();
+
+// "Listening as …" chip opens the same profile switcher menu as the top-bar badge.
+const settingsStore = useSettingsStore();
+const profileMenuOpen = ref(false);
+const profileMenuX = ref(0);
+const profileMenuY = ref(0);
+function onProfileChipClick(e: MouseEvent) {
+  profileMenuX.value = Math.min(e.clientX, window.innerWidth - 200);
+  profileMenuY.value = Math.min(e.clientY + 6, window.innerHeight - 220);
+  profileMenuOpen.value = true;
+}
+function goToProfileSettings() {
+  settingsStore.setPendingSettingsSection("profiles");
+  navigate({ name: "settings" });
+}
 const cardStyle = computed(() => settings.cardStyle);
 // Mix cards follow the card layout setting only when enabled; otherwise "below".
 const mixCardStyle = computed(() => (settings.mixCardsFollowLayout ? cardStyle.value : "below"));
@@ -98,6 +113,7 @@ const displayedMixes = computed(() => mixes.value.slice(0, cols.value * 2));
 import { useMixes, type Mix } from "@shared/composables/useMixes";
 import PlaylistIcon from "@shared/components/PlaylistIcon.vue";
 import { resolvePlaylistIcon } from "@shared/playlistIcons";
+import ProfileSwitcherMenu from "../components/shared/ProfileSwitcherMenu.vue";
 
 const { mixes, refresh: refreshMixes } = useMixes({
   tracks: () => store.tracks,
@@ -337,14 +353,24 @@ function openGenre(genre: string) {
       </div>
       <div class="flex w-full flex-wrap items-center gap-2 pt-1 sm:w-auto">
         <!-- NER-326: the active listening profile is always visible on Home. -->
-        <div
+        <button
           v-if="profilesStore.enabled && profilesStore.activeProfile"
+          type="button"
           class="stat-chip"
-          :title="'Play history and stats are scoped to this profile — change it in Settings'"
+          :title="`Listening as ${profilesStore.activeProfile.name} — click to switch profile`"
+          aria-haspopup="menu"
+          @click="onProfileChipClick"
         >
           <FeatherIcon name="user" class="h-3.5 w-3.5 text-primary" />
           <b>Listening as {{ profilesStore.activeProfile.name }}</b>
-        </div>
+        </button>
+        <ProfileSwitcherMenu
+          v-if="profileMenuOpen"
+          :x="profileMenuX"
+          :y="profileMenuY"
+          @close="profileMenuOpen = false"
+          @open-settings="goToProfileSettings"
+        />
         <button type="button" class="stat-chip" @click="navigate({ name: 'list' })">
           <b>{{ tracks.length }}</b> tracks
         </button>

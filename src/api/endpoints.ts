@@ -226,6 +226,19 @@ export function createApi(t: Transport) {
       );
     },
 
+    /**
+     * Raw play events (played_at + listening_secs) inside the window, oldest
+     * first. Powers streaks, session stats and weekday×hour heatmaps.
+     */
+    async getPlayTimeline(days = 30, profiles?: number[]) {
+      return unwrap(
+        await client.GET("/api/stats/timeline", {
+          params: { query: { days, profiles: profilesParam(profiles) } },
+        }),
+        "/api/stats/timeline",
+      );
+    },
+
     // ------------------------------------------------------------- tracks ---
 
     /** Bytes, not JSON — goes straight through the transport. */
@@ -755,6 +768,18 @@ export function createApi(t: Transport) {
       return unwrap(
         await client.GET("/api/admin/config"),
         "/api/admin/config",
+      );
+    },
+
+    /**
+     * Deeper server health check: also proves the catalog is readable.
+     * Returns `{ status, server, version }` — `status` is `"ok"` or
+     * `"degraded"`, `version` is the muorg-server build version.
+     */
+    async getAdminHealth() {
+      return unwrap(
+        await client.GET("/api/admin/health"),
+        "/api/admin/health",
       );
     },
 

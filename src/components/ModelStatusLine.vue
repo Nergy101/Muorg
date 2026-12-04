@@ -3,11 +3,11 @@
        "Downloaded" when complete, "Removed from device" after the toggle was
        switched off. State is the shared reactive model status. -->
   <p class="mt-1 flex items-center gap-1.5 text-xs" :class="statusClass">
-    <MageIcon v-if="status === 'downloaded'" name="check-circle-fill" class="h-3.5 w-3.5 text-green-500" />
+    <MageIcon v-if="status === 'downloaded'" name="box-3d-download" class="h-3.5 w-3.5 text-green-500" />
     <span v-if="status === 'downloading'" class="tabular-nums">
       Downloading… {{ Math.round(progress * 100) }}%
     </span>
-    <span v-else-if="status === 'downloaded'">Downloaded</span>
+    <span v-else-if="status === 'downloaded'">Downloaded · {{ approxSize }}</span>
     <span v-else-if="status === 'removed'">Removed from device</span>
     <span v-else>Not downloaded ({{ approxSize }})</span>
   </p>
