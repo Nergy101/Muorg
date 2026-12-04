@@ -1,5 +1,6 @@
 import { onUnmounted, ref } from "vue";
 import { transcribeWithWhistle } from "../assistant/whistle";
+import { requestNativeMicAccess } from "./useMicPermission";
 
 export interface DictationNotify {
   toast?: (msg: string) => void;
@@ -37,6 +38,12 @@ export function useDictation(onResult: (text: string) => void, notify: Dictation
 
   async function start(): Promise<void> {
     if (recording.value || busy.value) return;
+    // On macOS desktop this shows the real system mic prompt (AVFoundation);
+    // getUserMedia alone does not reliably trigger it inside WKWebView.
+    if (!(await requestNativeMicAccess())) {
+      notify.warn?.("Microphone access was denied — dictation needs mic permission.");
+      return;
+    }
     try {
       mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {

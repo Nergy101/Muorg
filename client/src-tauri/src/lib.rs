@@ -113,6 +113,8 @@ pub fn run() {
             commands::cover_cache_info,
             commands::deleted_tracks_info,
             commands::open_in_file_manager,
+            commands::microphone_access_status,
+            commands::request_microphone_access,
             commands::write_track_metadata,
             commands::get_track_metadata,
             commands::get_latest_track_backup,

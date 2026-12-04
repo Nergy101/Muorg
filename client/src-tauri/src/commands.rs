@@ -140,6 +140,71 @@ pub async fn open_in_file_manager(path: String) -> Result<(), String> {
     result.map_err(|e| format!("Could not open file manager: {}", e))
 }
 
+/// macOS microphone authorization (TCC) status: "notDetermined" | "restricted" |
+/// "denied" | "authorized". Other platforms always report "authorized".
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn microphone_access_status() -> Result<String, String> {
+    use objc2_av_foundation::{AVAuthorizationStatus, AVMediaTypeAudio, AVCaptureDevice};
+
+    // SAFETY: AVMediaTypeAudio is the AVMediaTypeAudio constant from AVFoundation.
+    let media_type = unsafe { AVMediaTypeAudio }.ok_or("AVMediaTypeAudio unavailable")?;
+    // SAFETY: media_type is a valid AVMediaType.
+    let status = unsafe { AVCaptureDevice::authorizationStatusForMediaType(media_type) };
+    Ok(match status {
+        AVAuthorizationStatus::Authorized => "authorized",
+        AVAuthorizationStatus::Denied => "denied",
+        AVAuthorizationStatus::Restricted => "restricted",
+        _ => "notDetermined",
+    }
+    .to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+pub fn microphone_access_status() -> Result<String, String> {
+    Ok("authorized".to_string())
+}
+
+/// Ask for microphone access through AVFoundation. This is what shows the real
+/// macOS permission dialog and registers the app in System Settings → Privacy &
+/// Security → Microphone; WKWebView's getUserMedia does not reliably trigger it.
+/// Resolves to whether access was granted.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn request_microphone_access() -> Result<bool, String> {
+    use block2::RcBlock;
+    use objc2::runtime::Bool;
+    use objc2_av_foundation::{AVMediaTypeAudio, AVCaptureDevice};
+    use std::sync::{Arc, Mutex};
+
+    let (tx, rx) = tokio::sync::oneshot::channel::<bool>();
+    {
+        let tx = Arc::new(Mutex::new(Some(tx)));
+        let block = RcBlock::new(move |granted: Bool| {
+            if let Some(tx) = tx.lock().unwrap().take() {
+                let _ = tx.send(granted.as_bool());
+            }
+        });
+        // SAFETY: AVMediaTypeAudio is the AVMediaTypeAudio constant from AVFoundation.
+        let media_type = unsafe { AVMediaTypeAudio }.ok_or("AVMediaTypeAudio unavailable")?;
+        // SAFETY: media_type is a valid AVMediaType; the completion block is copied
+        // by the Objective-C runtime, so it stays valid after this scope ends.
+        unsafe {
+            AVCaptureDevice::requestAccessForMediaType_completionHandler(media_type, &block);
+        }
+    }
+    rx.await
+        .map_err(|_| "Microphone permission request was dropped".to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+pub async fn request_microphone_access() -> Result<bool, String> {
+    // Browsers show their own prompt via getUserMedia; nothing native to request.
+    Ok(true)
+}
+
 #[derive(Serialize)]
 pub struct CoverCacheInfo {
     pub dir: String,
