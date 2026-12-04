@@ -1,6 +1,6 @@
 [package]
 name = "muorg"
-version = "5.3.3"
+version = "5.3.4"
 description = "The Music Organizer from Hell"
 authors = ["you"]
 edition = "2021"
