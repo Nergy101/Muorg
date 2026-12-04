@@ -172,28 +172,44 @@ pub fn microphone_access_status() -> Result<String, String> {
 /// Resolves to whether access was granted.
 #[cfg(target_os = "macos")]
 #[tauri::command]
-pub async fn request_microphone_access() -> Result<bool, String> {
-    use block2::RcBlock;
-    use objc2::runtime::Bool;
-    use objc2_av_foundation::{AVMediaTypeAudio, AVCaptureDevice};
+pub async fn request_microphone_access(app: tauri::AppHandle) -> Result<bool, String> {
+    use objc2_av_foundation::{AVAuthorizationStatus, AVMediaTypeAudio, AVCaptureDevice};
     use std::sync::{Arc, Mutex};
 
+    // Short-circuit when TCC already has a decision — no prompt is shown then.
+    // SAFETY: AVMediaTypeAudio is the AVMediaTypeAudio constant from AVFoundation.
+    let media_type = unsafe { AVMediaTypeAudio }.ok_or("AVMediaTypeAudio unavailable")?;
+    // SAFETY: media_type is a valid AVMediaType.
+    let current = unsafe { AVCaptureDevice::authorizationStatusForMediaType(media_type) };
+    if current == AVAuthorizationStatus::Authorized {
+        return Ok(true);
+    }
+    if current == AVAuthorizationStatus::Denied || current == AVAuthorizationStatus::Restricted {
+        return Ok(false);
+    }
+
     let (tx, rx) = tokio::sync::oneshot::channel::<bool>();
-    {
+    // AVCaptureDevice.requestAccess must run on the main thread; the completion
+    // block is not Send, so build it there and hand the result back via the channel.
+    app.run_on_main_thread(move || {
+        use block2::RcBlock;
+        use objc2::runtime::Bool;
+
         let tx = Arc::new(Mutex::new(Some(tx)));
         let block = RcBlock::new(move |granted: Bool| {
             if let Some(tx) = tx.lock().unwrap().take() {
                 let _ = tx.send(granted.as_bool());
             }
         });
-        // SAFETY: AVMediaTypeAudio is the AVMediaTypeAudio constant from AVFoundation.
-        let media_type = unsafe { AVMediaTypeAudio }.ok_or("AVMediaTypeAudio unavailable")?;
-        // SAFETY: media_type is a valid AVMediaType; the completion block is copied
-        // by the Objective-C runtime, so it stays valid after this scope ends.
+        // SAFETY: AVMediaTypeAudio is the AVMediaTypeAudio constant from AVFoundation;
+        // the completion block is copied by the Objective-C runtime, so it stays valid
+        // after this closure returns.
+        let media_type = unsafe { AVMediaTypeAudio }.expect("AVMediaTypeAudio unavailable");
         unsafe {
             AVCaptureDevice::requestAccessForMediaType_completionHandler(media_type, &block);
         }
-    }
+    })
+    .map_err(|e| format!("Could not dispatch to main thread: {}", e))?;
     rx.await
         .map_err(|_| "Microphone permission request was dropped".to_string())
 }
