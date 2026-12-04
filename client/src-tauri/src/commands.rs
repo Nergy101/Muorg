@@ -126,14 +126,15 @@ pub async fn purge_deleted_tracks(catalog: State<'_, Arc<Catalog>>) -> Result<()
 pub async fn open_in_file_manager(path: String) -> Result<(), String> {
     let p = Path::new(&path);
     // Reveal the file itself where supported; otherwise open its parent dir.
-    let target = if p.is_file() { p } else { p };
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    let target: &Path = if p.is_file() { p } else { p.parent().unwrap_or(p) };
     #[cfg(target_os = "macos")]
     let result = std::process::Command::new("open").arg("-R").arg(target).spawn().map(|_| ());
     #[cfg(target_os = "windows")]
     let result = std::process::Command::new("explorer").arg("/select,").arg(target).spawn().map(|_| ());
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     let result = std::process::Command::new("xdg-open")
-        .arg(target.parent().unwrap_or(target))
+        .arg(if p.is_file() { p.parent().unwrap_or(p) } else { p })
         .spawn()
         .map(|_| ());
     result.map_err(|e| format!("Could not open file manager: {}", e))
