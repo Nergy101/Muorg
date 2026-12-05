@@ -80,7 +80,9 @@ export function useMicPermission() {
       stream.getTracks().forEach((t) => t.stop());
       state.value = "granted";
     } catch {
-      state.value = "denied";
+      // getUserMedia can fail inside WKWebView even when TCC has authorized the
+      // app — trust the native TCC status rather than the webview result.
+      state.value = (await nativeMicStatus()) === "granted" ? "granted" : "denied";
     }
     return state.value;
   }
