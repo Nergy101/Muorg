@@ -28,6 +28,12 @@ function open(id: number) {
   navigate({ name: "playlist", id });
 }
 
+/** Create playlist from the header button: auto-named, then open it. */
+async function createPlaylist() {
+  const pl = await playlistStore.quickCreatePlaylist();
+  if (pl) open(pl.id);
+}
+
 // ── Right-click context menu on a playlist card ─────────────────────────────
 const plMenu = ref<{ x: number; y: number; pl: Playlist } | null>(null);
 function openPlMenu(e: MouseEvent, pl: Playlist) {
@@ -65,9 +71,17 @@ async function shufflePlaylist(id: number) {
 <template>
   <div class="app-main-scroll">
     <div class="view-pad">
-      <div class="mb-4 flex items-baseline gap-3">
+      <div class="mb-4 flex items-center gap-3">
         <h1 class="view-title">Playlists</h1>
         <span class="view-subtitle">{{ playlistsOrdered.length }} playlists</span>
+        <button
+          type="button"
+          class="ml-auto flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary/80"
+          @click="createPlaylist"
+        >
+          <FeatherIcon name="plus" class="h-3.5 w-3.5" />
+          Create playlist
+        </button>
       </div>
       <div class="shelf-grid">
         <button

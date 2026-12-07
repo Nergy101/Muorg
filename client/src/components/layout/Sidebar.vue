@@ -179,6 +179,12 @@ function go(id: ViewName) {
   navigate({ name: id });
 }
 
+/** Quick-add from the PLAYLISTS header "+": create and open the new playlist. */
+async function quickAddPlaylist() {
+  const pl = await playlistStore.quickCreatePlaylist();
+  if (pl) navigate({ name: "playlist", id: pl.id });
+}
+
 function openPlaylist(id: number) {
   navigate({ name: "playlist", id });
 }
@@ -254,8 +260,17 @@ onMounted(async () => {
 
     <!-- Playlists -->
     <div v-if="!sidebarCollapsed" class="flex min-h-0 flex-1 flex-col border-t border-outline/20">
-      <div class="shrink-0 px-5 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
-        Playlists
+      <div class="flex shrink-0 items-center px-5 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+        <span class="flex-1">Playlists</span>
+        <button
+          type="button"
+          class="rounded p-0.5 text-on-surface-variant hover:bg-surface-variant hover:text-on-surface"
+          title="New playlist"
+          aria-label="New playlist"
+          @click="quickAddPlaylist"
+        >
+          <FeatherIcon name="plus" class="h-3.5 w-3.5" />
+        </button>
       </div>
       <div ref="listRef" class="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         <template v-for="(section, si) in sections" :key="section.key">

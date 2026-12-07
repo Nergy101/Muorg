@@ -224,6 +224,15 @@ export const usePlaylistStore = defineStore("playlists", {
       }
     },
 
+    /** One-click create with a unique auto-generated name ("New Playlist", "New Playlist 2", …). */
+    async quickCreatePlaylist(): Promise<Playlist | null> {
+      const base = "New Playlist";
+      const names = new Set(this.playlists.map((p) => p.name));
+      let name = base;
+      for (let i = 2; names.has(name); i++) name = `${base} ${i}`;
+      return this.createPlaylist(name);
+    },
+
     async renamePlaylist(id: number, name: string) {
       if (isMock()) return;
       this.error = null;
