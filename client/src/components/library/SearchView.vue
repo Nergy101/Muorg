@@ -12,6 +12,8 @@ import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import AlbumGridCard from "./AlbumGridCard.vue";
 import ArtistMosaic from "../shared/ArtistMosaic.vue";
 import TrackAlbumArt from "../shared/TrackAlbumArt.vue";
+import StarRating from "../shared/StarRating.vue";
+import TrackContextMenu from "../shared/TrackContextMenu.vue";
 import EqualizerBars from "@shared/components/EqualizerBars.vue";
 import { isPlayingNow } from "../../state/playback";
 import type { AlbumGridItem } from "./AlbumGridView.vue";
@@ -244,6 +246,15 @@ function playTrackHit(track: CatalogTrack) {
   store.setSelection([track.id]);
   store.setPlayRequestTrackId(track.id);
 }
+
+// ── Track row context menu (right-click and 3-dots, same as album rows) ────
+const trackMenu = ref<{ x: number; y: number; track: CatalogTrack } | null>(null);
+function openTrackMenu(e: MouseEvent, track: CatalogTrack) {
+  trackMenu.value = { x: e.clientX, y: e.clientY, track };
+}
+function closeTrackMenu() {
+  trackMenu.value = null;
+}
 </script>
 
 <template>
@@ -311,6 +322,15 @@ function playTrackHit(track: CatalogTrack) {
       </div>
       <div v-if="menu" class="fixed inset-0 z-[399]" @click="closeMenu" @contextmenu.prevent="closeMenu" />
     </Teleport>
+
+    <!-- Track row context menu (same shared menu as album/playlist/queue rows) -->
+    <TrackContextMenu
+      v-if="trackMenu"
+      :x="trackMenu.x"
+      :y="trackMenu.y"
+      :track="trackMenu.track"
+      @close="closeTrackMenu"
+    />
 </template>
                 </span>
               </span>
@@ -462,7 +482,7 @@ function playTrackHit(track: CatalogTrack) {
           </div>
         </section>
 
-        <!-- Tracks: compact rows, like the playlist view -->
+        <!-- Tracks: same row as inside an album (rating, 3-dots, right-click menu) -->
         <section v-if="trackHits.length" class="pb-4">
           <div class="flex items-center gap-1.5 py-1 text-label-lg text-on-surface-variant">
             <FeatherIcon name="music" class="h-4 w-4" />
@@ -477,6 +497,7 @@ function playTrackHit(track: CatalogTrack) {
               class="flex w-full items-center gap-2.5 border-b border-outline/10 px-2 py-2 text-left transition-colors last:border-b-0 hover:bg-[color-mix(in_srgb,var(--primary)_9%,transparent)]"
               :class="{ 'playing-row-outline': track.id === currentPlayingTrackId }"
               @click="playTrackHit(track)"
+              @contextmenu.prevent="openTrackMenu($event, track)"
             >
               <EqualizerBars
                 v-if="track.id === currentPlayingTrackId"
@@ -491,7 +512,18 @@ function playTrackHit(track: CatalogTrack) {
                 </span>
               </span>
               <span class="shrink-0 text-[10px] font-bold uppercase tracking-wide text-on-surface-variant">{{ track.format }}</span>
+              <span class="shrink-0" @click.stop>
+                <StarRating :model-value="track.rating ?? null" @update:model-value="(r) => store.setRating([track.path], r)" />
+              </span>
               <span class="shrink-0 text-xs tabular-nums text-on-surface-variant">{{ fmtDur(track.duration_secs ?? 0) }}</span>
+              <span
+                class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container"
+                role="button"
+                aria-label="More actions"
+                @click.stop="openTrackMenu($event, track)"
+              >
+                <FeatherIcon name="more-horizontal" class="h-4 w-4" />
+              </span>
             </button>
           </div>
         </section>
