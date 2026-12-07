@@ -404,13 +404,18 @@ let seekHadInput = false;
 
 const PROGRESS_THUMB_HALF = 6;
 
-function onProgressBarClick(e: MouseEvent) {
+function ratioFromEvent(e: MouseEvent): number | null {
   const input = e.currentTarget as HTMLInputElement;
   const rect = input.getBoundingClientRect();
   const trackWidth = rect.width - 2 * PROGRESS_THUMB_HALF;
-  if (trackWidth <= 0) return;
+  if (trackWidth <= 0) return null;
   const x = e.clientX - rect.left - PROGRESS_THUMB_HALF;
-  const ratio = Math.max(0, Math.min(1, x / trackWidth));
+  return Math.max(0, Math.min(1, x / trackWidth));
+}
+
+function onProgressBarClick(e: MouseEvent) {
+  const ratio = ratioFromEvent(e);
+  if (ratio === null) return;
   const d = displayDuration.value;
   if (!d || !Number.isFinite(d)) return;
   seekTo(ratio * d);
@@ -419,6 +424,20 @@ function onProgressBarClick(e: MouseEvent) {
 function onSeekMouseDown() {
   isSeeking.value = true;
   seekHadInput = false;
+}
+
+// Hover alone must not seek — only move-seeks while the button is held (drag).
+// The hovered position still drives the hover marker knob.
+const hoverRatio = ref<number | null>(null);
+
+function onProgressBarMove(e: MouseEvent) {
+  hoverRatio.value = ratioFromEvent(e);
+  if (isSeeking.value) onProgressBarClick(e);
+}
+
+function onProgressBarLeave() {
+  hoverRatio.value = null;
+  onSeekMouseUp();
 }
 
 function onSeekMouseUp() {
@@ -896,20 +915,26 @@ onUnmounted(() => {
   >
     <!-- Progress as a thin rounded line on the panel's bottom border, in the accent color (click/drag to seek) -->
     <div
-      class="absolute inset-x-4 bottom-0 h-[3px] cursor-pointer overflow-hidden rounded-full"
+      class="absolute inset-x-4 bottom-0 h-[3px] cursor-pointer rounded-full"
       role="slider"
       aria-label="Seek"
       :aria-valuenow="Math.round(progressPercent)"
       @click="onProgressBarClick"
       @mousedown="onSeekMouseDown"
-      @mousemove="onProgressBarClick"
+      @mousemove="onProgressBarMove"
       @mouseup="onSeekMouseUp"
-      @mouseleave="onSeekMouseUp"
+      @mouseleave="onProgressBarLeave"
     >
-      <div class="absolute inset-0" :style="{ background: 'color-mix(in srgb, var(--p-on) 22%, transparent)' }" />
+      <div class="absolute inset-0 rounded-full" :style="{ background: 'color-mix(in srgb, var(--p-on) 22%, transparent)' }" />
       <div
         class="absolute inset-y-0 left-0 rounded-r-full"
         :style="{ width: progressPercent + '%', background: 'color-mix(in srgb, var(--primary) 65%, white)' }"
+      />
+      <!-- Hover marker: shows where a click would seek -->
+      <div
+        v-if="hoverRatio !== null"
+        class="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow"
+        :style="{ left: hoverRatio * 100 + '%', background: 'color-mix(in srgb, var(--primary) 65%, white)' }"
       />
     </div>
     <audio
