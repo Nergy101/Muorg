@@ -4,6 +4,15 @@ export function isMac(): boolean {
   return /Macintosh|Mac OS X/.test(navigator.userAgent);
 }
 
+/**
+ * True when running on Linux (Tauri desktop build on Linux, WebKitGTK).
+ * Android UAs also contain "Linux", so exclude them explicitly.
+ */
+export function isLinux(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+}
+
 /** Label for the primary modifier key: "Cmd" on macOS, "Ctrl" elsewhere. */
 export function modKeyLabel(): string {
   return isMac() ? "Cmd" : "Ctrl";

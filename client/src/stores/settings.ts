@@ -3,6 +3,7 @@ import { readTextFile, writeTextFile, BaseDirectory } from "@tauri-apps/plugin-f
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { getBackendMode, setBackendMode as writeBackendMode } from "../api/client";
 import type { SearchHistoryEntry } from "../types";
+import { isLinux } from "../utils/platform";
 
 export type ThemeId = "dark" | "light" | "doom" | "orkish" | "auto";
 
@@ -455,7 +456,10 @@ export const useSettingsStore = defineStore("settings", {
         if ("backupBeforeWrite" in data) this.backupBeforeWrite = coerceBool(data.backupBeforeWrite, false);
         if ("labsAiEnabled" in data) this.labsAiEnabled = coerceBool(data.labsAiEnabled, false);
         if ("labsNeedleEnabled" in data) this.labsNeedleEnabled = coerceBool(data.labsNeedleEnabled, false);
-        if ("labsWhistleEnabled" in data) this.labsWhistleEnabled = coerceBool(data.labsWhistleEnabled, false);
+        // Whistle dictation needs the mic, which Linux builds deny — never
+        // restore it as enabled there, even from a hand-edited settings file.
+        if ("labsWhistleEnabled" in data)
+          this.labsWhistleEnabled = coerceBool(data.labsWhistleEnabled, false) && !isLinux();
         if ("tagWriteWarned" in data) this.tagWriteWarned = coerceBool(data.tagWriteWarned, false);
         if ("pinnedPlaylistIdsByType" in data) {
           const v = data.pinnedPlaylistIdsByType;
@@ -838,7 +842,8 @@ export const useSettingsStore = defineStore("settings", {
       this.saveToFile();
     },
     setLabsWhistleEnabled(value: boolean) {
-      this.labsWhistleEnabled = value;
+      // Whistle is unavailable on Linux (mic access denied at the webview level).
+      this.labsWhistleEnabled = value && !isLinux();
       this.saveToFile();
     },
     setTagWriteWarned(value: boolean) {

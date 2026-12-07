@@ -141,7 +141,8 @@ pub async fn open_in_file_manager(path: String) -> Result<(), String> {
 }
 
 /// macOS microphone authorization (TCC) status: "notDetermined" | "restricted" |
-/// "denied" | "authorized". Other platforms always report "authorized".
+/// "denied" | "authorized". Windows reports "authorized"; Linux reports "denied"
+/// (mic access is disabled there — see lib.rs).
 #[cfg(target_os = "macos")]
 #[tauri::command]
 pub fn microphone_access_status() -> Result<String, String> {
@@ -160,7 +161,15 @@ pub fn microphone_access_status() -> Result<String, String> {
     .to_string())
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Linux (WebKitGTK): the webview permission handler denies microphone access
+/// (see lib.rs), so report it as permanently denied.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub fn microphone_access_status() -> Result<String, String> {
+    Ok("denied".to_string())
+}
+
+#[cfg(all(not(target_os = "macos"), not(target_os = "linux")))]
 #[tauri::command]
 pub fn microphone_access_status() -> Result<String, String> {
     Ok("authorized".to_string())
@@ -214,7 +223,15 @@ pub async fn request_microphone_access(app: tauri::AppHandle) -> Result<bool, St
         .map_err(|_| "Microphone permission request was dropped".to_string())
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Linux (WebKitGTK): microphone access is denied at the webview level (see
+/// lib.rs), so refuse the request instead of letting getUserMedia prompt.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn request_microphone_access() -> Result<bool, String> {
+    Ok(false)
+}
+
+#[cfg(all(not(target_os = "macos"), not(target_os = "linux")))]
 #[tauri::command]
 pub async fn request_microphone_access() -> Result<bool, String> {
     // Browsers show their own prompt via getUserMedia; nothing native to request.

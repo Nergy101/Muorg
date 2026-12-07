@@ -2,6 +2,9 @@ use muorg_core::catalog::{self, Catalog};
 use std::sync::Arc;
 use tauri::Manager;
 
+#[cfg(target_os = "linux")]
+use tauri::webview::{PermissionKind, PermissionResponse};
+
 mod cast;
 mod commands;
 mod sidecar;
@@ -21,12 +24,27 @@ fn init_panic_log() {
 pub fn run() {
     init_panic_log();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_fs::init());
+
+    // Linux (WebKitGTK) only: microphone, camera and screen-share are not
+    // available — deny them at the webview level so getUserMedia and friends
+    // fail immediately instead of prompting or reaching the media pipeline.
+    // Windows/macOS keep the default behavior (native prompt via getUserMedia /
+    // AVFoundation TCC), so their builds are unchanged.
+    #[cfg(target_os = "linux")]
+    let builder = builder.on_permission_request(|_, kind| match kind {
+        PermissionKind::Microphone | PermissionKind::Camera | PermissionKind::DisplayCapture => {
+            PermissionResponse::Deny
+        }
+        _ => PermissionResponse::Default,
+    });
+
+    builder
         .setup(|app| {
             let app_data = app
                 .path()

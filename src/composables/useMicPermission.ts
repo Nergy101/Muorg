@@ -1,4 +1,5 @@
 import { onMounted, ref } from "vue";
+import { isLinux } from "../utils/platform";
 
 export type MicPermissionState = "unknown" | "granted" | "denied" | "prompt";
 
@@ -52,6 +53,12 @@ export function useMicPermission() {
   const state = ref<MicPermissionState>("unknown");
 
   async function readCurrent(): Promise<void> {
+    // Linux desktop: mic access is disabled (webview permission handler denies
+    // it in the Rust side), so report it as denied without asking anything.
+    if (isLinux()) {
+      state.value = "denied";
+      return;
+    }
     const native = await nativeMicStatus();
     if (native) {
       state.value = native;
@@ -71,6 +78,11 @@ export function useMicPermission() {
 
   /** Prompts for mic access; resolves to the resulting state. */
   async function request(): Promise<MicPermissionState> {
+    // Linux desktop: never prompt — mic access is disabled there.
+    if (isLinux()) {
+      state.value = "denied";
+      return state.value;
+    }
     if (!(await requestNativeMicAccess())) {
       state.value = "denied";
       return state.value;

@@ -307,6 +307,7 @@ import type { CatalogTrack } from "@shared/api";
 import { modelProgress, modelStatus } from "@shared/assistant/models";
 import { useDictation } from "@shared/composables/useDictation";
 import { showToast } from "../state/toast";
+import { isLinux } from "../utils/platform";
 
 async function copyError(text: string): Promise<void> {
   try {
@@ -328,8 +329,11 @@ function playlistById(id: number) {
   return playlistStore.playlists.find((p) => p.id === id);
 }
 
-/** Labs → "Enable AI features" + Whistle: mic button in the chat input. */
-const whistleEnabled = computed(() => settings.labsAiEnabled && settings.labsWhistleEnabled);
+/** Labs → "Enable AI features" + Whistle: mic button in the chat input.
+ *  Hidden on Linux, where mic access is disabled. */
+const whistleEnabled = computed(
+  () => settings.labsAiEnabled && settings.labsWhistleEnabled && !isLinux(),
+);
 
 /** Dictation appends the transcript to the chat input. */
 const dictation = useDictation(

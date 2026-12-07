@@ -1,5 +1,6 @@
 import { onUnmounted, ref } from "vue";
 import { transcribeWithWhistle } from "../assistant/whistle";
+import { isLinux } from "../utils/platform";
 import { requestNativeMicAccess } from "./useMicPermission";
 
 export interface DictationNotify {
@@ -38,6 +39,12 @@ export function useDictation(onResult: (text: string) => void, notify: Dictation
 
   async function start(): Promise<void> {
     if (recording.value || busy.value) return;
+    // Linux desktop: dictation is not available (mic access is denied at the
+    // webview level), so refuse instead of touching getUserMedia.
+    if (isLinux()) {
+      notify.warn?.("Dictation is not available on Linux.");
+      return;
+    }
     // On macOS desktop this shows the real system mic prompt (AVFoundation);
     // getUserMedia alone does not reliably trigger it inside WKWebView.
     if (!(await requestNativeMicAccess())) {

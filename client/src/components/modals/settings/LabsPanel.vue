@@ -41,7 +41,9 @@
       <ModelStatusLine model-id="needle" />
     </div>
 
-    <div class="mt-4" :class="{ 'opacity-50': !settings.labsAiEnabled }">
+    <!-- Whistle dictation needs the microphone, which Linux desktop builds
+         deny at the webview level — the whole feature is hidden there. -->
+    <div v-if="!isLinux" class="mt-4" :class="{ 'opacity-50': !settings.labsAiEnabled }">
       <label class="flex cursor-pointer items-center gap-2 text-sm font-medium text-on-surface">
         <input
           type="checkbox"
@@ -102,6 +104,7 @@ import {
   type LabsModelId,
 } from "@shared/assistant/models";
 import { useMicPermission } from "@shared/composables/useMicPermission";
+import { isLinux } from "../../../utils/platform";
 
 const settings = useSettingsStore();
 const mic = useMicPermission();
@@ -122,6 +125,8 @@ const writeRemoved = (id: LabsModelId, v: boolean) => {
 
 /** Turning a model on downloads it immediately; off deletes it from the device. */
 async function onModelToggle(id: LabsModelId, on: boolean): Promise<void> {
+  // Whistle is unavailable on Linux (mic access denied) — never enable it there.
+  if (id === "whistle" && isLinux()) return;
   if (id === "needle") settings.setLabsNeedleEnabled(on);
   else settings.setLabsWhistleEnabled(on);
   if (!settings.labsAiEnabled) return;

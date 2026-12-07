@@ -5,7 +5,7 @@ import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import { useCatalogStore } from "../../stores/catalog";
 import { useSettingsStore } from "../../stores/settings";
 import { back, forward, canBack, canForward, navigate, currentView, type ViewName } from "../../state/navigation";
-import { modKeyCombo } from "../../utils/platform";
+import { isLinux, modKeyCombo } from "../../utils/platform";
 import { useDictation } from "@shared/composables/useDictation";
 import { useAssistantStore } from "../../stores/assistant";
 import { showToast } from "../../state/toast";
@@ -19,8 +19,11 @@ const { theme } = storeToRefs(settings);
 
 /** Labs → "Enable AI features" + Needle: robot assistant button in the search bar. */
 const needleEnabled = computed(() => settings.labsAiEnabled && settings.labsNeedleEnabled);
-/** Labs → "Enable AI features" + Whistle: dictation mic button in the search bar. */
-const whistleEnabled = computed(() => settings.labsAiEnabled && settings.labsWhistleEnabled);
+/** Labs → "Enable AI features" + Whistle: dictation mic button in the search bar.
+ *  Hidden on Linux, where mic access is disabled. */
+const whistleEnabled = computed(
+  () => settings.labsAiEnabled && settings.labsWhistleEnabled && !isLinux(),
+);
 
 /** Dictation appends the transcript to the search query. */
 const dictation = useDictation(
