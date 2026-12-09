@@ -4,8 +4,8 @@
    animations. The hide choice persists in localStorage. */
 (function () {
   "use strict";
-  var KEY = "xmas-hidden";
-  var root = document.documentElement;
+  const KEY = "xmas-hidden";
+  const root = document.documentElement;
   interface Flake {
     x: number;
     y: number;
@@ -23,9 +23,9 @@
 
   // Festive window: 10 December up to and including 10 January, every year.
   function inSeason() {
-    var now = new Date();
-    var month = now.getMonth(); // 0 = January, 11 = December
-    var day = now.getDate();
+    const now = new Date();
+    const month = now.getMonth(); // 0 = January, 11 = December
+    const day = now.getDate();
     if (month === 11) return day >= 10;
     if (month === 0) return day <= 10;
     return false;
@@ -34,7 +34,7 @@
   function isHidden() {
     try {
       return localStorage.getItem(KEY) === "1";
-    } catch (e) {
+    } catch {
       return false;
     }
   }
@@ -45,7 +45,7 @@
   }
 
   function apply() {
-    var off = !inSeason() || isHidden();
+    const off = !inSeason() || isHidden();
     root.classList.toggle("xmas", !off);
     if (btn) {
       btn.textContent = off ? "Show x-mas styling" : "Hide x-mas styling";
@@ -59,9 +59,9 @@
   }
 
   function makeFlakes() {
-    var count = Math.min(120, Math.max(40, Math.round(window.innerWidth / 12)));
+    const count = Math.min(120, Math.max(40, Math.round(window.innerWidth / 12)));
     flakes = [];
-    for (var i = 0; i < count; i++) {
+    for (let i = 0; i < count; i++) {
       flakes.push({
         x: Math.random() * canvas.width,
         y: Math.random() * canvas.height,
@@ -84,8 +84,8 @@
     if (!running || !ctx || !canvas) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = "#ffffff";
-    for (var i = 0; i < flakes.length; i++) {
-      var f = flakes[i];
+    for (let i = 0; i < flakes.length; i++) {
+      const f = flakes[i];
       f.y += f.speed;
       f.drift += 0.01;
       f.x += Math.sin(f.drift) * 0.4;
@@ -118,18 +118,18 @@
   }
 
   function makeDecor() {
-    var decor = document.createElement("div");
+    const decor = document.createElement("div");
     decor.className = "xmas-decor";
-    var tree = document.createElement("div");
+    const tree = document.createElement("div");
     tree.className = "xmas-tree";
     ["l3", "l2", "l1", "trunk", "star"].forEach(function (cls) {
-      var layer = document.createElement("i");
+      const layer = document.createElement("i");
       layer.className = cls;
       tree.appendChild(layer);
     });
-    var bulbColors = ["#ff5252", "#ffd740", "#69f0ae", "#40c4ff"];
-    for (var i = 0; i < 8; i++) {
-      var bulb = document.createElement("i");
+    const bulbColors = ["#ff5252", "#ffd740", "#69f0ae", "#40c4ff"];
+    for (let i = 0; i < 8; i++) {
+      const bulb = document.createElement("i");
       bulb.className = "bulb";
       bulb.style.left = 18 + Math.random() * 64 + "%";
       bulb.style.bottom = 16 + Math.random() * 82 + "%";
@@ -139,7 +139,7 @@
     }
     decor.appendChild(tree);
     ["g1", "g2"].forEach(function (cls) {
-      var gift = document.createElement("div");
+      const gift = document.createElement("div");
       gift.className = "xmas-gift " + cls;
       decor.appendChild(gift);
     });
@@ -162,10 +162,10 @@
     btn.type = "button";
     btn.className = "xmas-toggle";
     btn.addEventListener("click", function () {
-      var off = !isHidden();
+      const off = !isHidden();
       try {
         localStorage.setItem(KEY, off ? "1" : "0");
-      } catch (e) { /* private mode: session-only toggle */ }
+      } catch { /* private mode: session-only toggle */ }
       apply();
     });
     document.body.appendChild(btn);
