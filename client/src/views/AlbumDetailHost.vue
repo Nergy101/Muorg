@@ -222,7 +222,7 @@ function closeRowMenu() {
           >
             <EqualizerBars
               v-if="currentPlayingTrackId === track.id"
-              class="shrink-0 text-amber-400"
+              class="shrink-0 text-primary"
               :paused="!isPlayingNow"
             />
             <span
