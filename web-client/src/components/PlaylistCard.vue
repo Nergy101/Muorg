@@ -1,6 +1,9 @@
 <template>
+  <!-- The caption mode setting (shared with album cards) decides where the
+       playlist name goes: "overlay" on the frosted scrim (default), "hover"
+       reveals it on hover/focus, "below" under the art, "none" not at all. -->
   <div
-    class="flex select-none flex-col [-webkit-touch-callout:none]"
+    class="group flex select-none flex-col [-webkit-touch-callout:none]"
     role="button"
     tabindex="0"
     @click="emit('open')"
@@ -18,7 +21,7 @@
       ref="cardEl"
       class="relative aspect-square w-full overflow-hidden rounded-xl bg-surface-variant shadow-[0_2px_6px_rgba(0,0,0,0.35)]"
       :class="dragOver ? 'ring-2 ring-primary' : ''"
-      :style="scrimStyle"
+      :style="overlayLike ? scrimStyle : undefined"
     >
       <div v-if="coverCount === 0" class="absolute inset-0 flex items-center justify-center">
         <MageIcon name="music" class="h-10 w-10 text-on-surface-variant/50" />
@@ -63,34 +66,54 @@
         </template>
       </div>
 
-      <!-- Bottom frosted scrim so the title stays legible over artwork -->
-      <div
-        class="glass-scrim pointer-events-none absolute inset-x-0 bottom-0 h-[72px]"
-        aria-hidden="true"
-      />
+      <!-- Bottom frosted scrim so the title stays legible over artwork
+           (overlay modes only; "hover" reveals it on hover/focus) -->
+      <template v-if="overlayLike">
+        <div
+          class="glass-scrim pointer-events-none absolute inset-x-0 bottom-0 h-[72px]"
+          :class="hoverRevealClass"
+          aria-hidden="true"
+        />
 
-      <!-- Title at the bottom of the glass; music icon + count on the right.
-           A download icon appears when the playlist is cached for offline; while
-           it downloads, a ring around the icon acts as the progress bar. -->
-      <div class="scrim-label absolute inset-x-0 bottom-0 flex h-[72px] items-end pb-2 gap-1.5 px-2.5">
-        <PlaylistIcon :icon="playlist.icon" class="h-4 w-4 shrink-0" :class="scrimMutedClass" />
-        <p class="min-w-0 flex-1 truncate" :class="scrimTitleClass">{{ playlist.name }}</p>
-        <span class="flex shrink-0 items-center gap-1 text-label-sm" :class="scrimMutedClass">
-          <MageIcon v-if="playlist.smart_rules" name="zap" class="h-3 w-3 text-primary" />
-          <span v-if="downloadState !== 'none'" class="relative flex h-4 w-4 items-center justify-center" :title="downloadTitle">
-            <svg v-if="downloadState === 'downloading'" viewBox="0 0 16 16" class="absolute inset-0 h-4 w-4 -rotate-90">
-              <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-opacity="0.25" stroke-width="2" />
-              <circle
-                cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                :stroke-dasharray="RING_CIRC" :stroke-dashoffset="ringOffset"
-              />
-            </svg>
-            <MageIcon name="download" class="h-3 w-3" :class="downloadState === 'downloaded' ? 'text-primary' : ''" />
+        <!-- Title at the bottom of the glass; music icon + count on the right.
+             A download icon appears when the playlist is cached for offline; while
+             it downloads, a ring around the icon acts as the progress bar. -->
+        <div
+          class="scrim-label absolute inset-x-0 bottom-0 flex h-[72px] items-end pb-2 gap-1.5 px-2.5"
+          :class="hoverRevealClass"
+        >
+          <PlaylistIcon :icon="playlist.icon" class="h-4 w-4 shrink-0" :class="scrimMutedClass" />
+          <p class="min-w-0 flex-1 truncate" :class="scrimTitleClass">{{ playlist.name }}</p>
+          <span class="flex shrink-0 items-center gap-1 text-label-sm" :class="scrimMutedClass">
+            <MageIcon v-if="playlist.smart_rules" name="zap" class="h-3 w-3 text-primary" />
+            <span v-if="downloadState !== 'none'" class="relative flex h-4 w-4 items-center justify-center" :title="downloadTitle">
+              <svg v-if="downloadState === 'downloading'" viewBox="0 0 16 16" class="absolute inset-0 h-4 w-4 -rotate-90">
+                <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-opacity="0.25" stroke-width="2" />
+                <circle
+                  cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                  :stroke-dasharray="RING_CIRC" :stroke-dashoffset="ringOffset"
+                />
+              </svg>
+              <MageIcon name="download" class="h-3 w-3" :class="downloadState === 'downloaded' ? 'text-primary' : ''" />
+            </span>
+            <MageIcon name="music" class="h-3.5 w-3.5" />
+            <span class="tabular-nums">{{ playlist.track_count }}</span>
           </span>
-          <MageIcon name="music" class="h-3.5 w-3.5" />
-          <span class="tabular-nums">{{ playlist.track_count }}</span>
-        </span>
-      </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- Caption underneath the art (below mode): plain theme text on the page
+         background, no scrim. -->
+    <div v-if="captionMode === 'below'" class="flex items-center gap-2 px-1 pt-1.5">
+      <PlaylistIcon :icon="playlist.icon" class="h-4 w-4 shrink-0 text-on-surface-variant" />
+      <p class="min-w-0 flex-1 truncate text-body-md font-semibold text-on-surface">{{ playlist.name }}</p>
+      <span class="flex shrink-0 items-center gap-1 text-label-sm text-on-surface-variant">
+        <MageIcon v-if="playlist.smart_rules" name="zap" class="h-3 w-3 text-primary" />
+        <MageIcon v-if="downloadState !== 'none'" name="download" class="h-3 w-3" :class="downloadState === 'downloaded' ? 'text-primary' : ''" />
+        <MageIcon name="music" class="h-3 w-3" />
+        <span class="tabular-nums">{{ playlist.track_count }}</span>
+      </span>
     </div>
 
     <!-- Actions live in a context menu (long-press / right-click), not as
@@ -124,6 +147,7 @@ import PlaylistIcon from "@shared/components/PlaylistIcon.vue";
 import PlaylistExportDialog from "./PlaylistExportDialog.vue";
 import PlaylistActionsSheet from "./PlaylistActionsSheet.vue";
 import { useLibraryStore, albumKeyFor } from "../stores/library";
+import { useSettingsStore } from "../stores/settings";
 import { usePlaylistStore } from "../stores/playlists";
 import { useOfflineStore } from "../stores/offline";
 import { usePlayerStore } from "../stores/player";
@@ -136,7 +160,21 @@ const props = defineProps<{ playlist: Playlist }>();
 const emit = defineEmits<{ open: []; edit: []; delete: [] }>();
 
 const lib = useLibraryStore();
+const settings = useSettingsStore();
 const playlistStore = usePlaylistStore();
+
+/** Where the card shows its caption: overlay scrim, below the art, none —
+ *  the same setting that drives album grid cards. */
+const captionMode = computed(() => settings.albumCardCaption);
+/** Overlay-like modes render the scrim caption on the art box. */
+const overlayLike = computed(() => captionMode.value === "overlay" || captionMode.value === "hover");
+/** In "hover" mode the scrim caption is hidden until the card is hovered or
+ *  keyboard-focused; in plain "overlay" mode it is always visible. */
+const hoverRevealClass = computed(() =>
+  captionMode.value === "hover"
+    ? "opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+    : "",
+);
 const offline = useOfflineStore();
 const player = usePlayerStore();
 

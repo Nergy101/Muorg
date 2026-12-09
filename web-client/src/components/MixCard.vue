@@ -3,9 +3,12 @@
        candidate pool resolved — some may have failed). While still fetching,
        nothing renders so the Home grid reflows and the card pops in whole. The
        cover-request watch lives in setup, so it still runs while hidden. -->
+  <!-- The caption mode setting (shared with album cards) decides where the
+       mix name goes: "overlay" on the frosted scrim (default), "hover" reveals
+       it on hover/focus, "below" under the art, "none" not at all. -->
   <div
     v-if="ready"
-    class="flex select-none flex-col"
+    class="group flex select-none flex-col"
     role="button"
     tabindex="0"
     @click="emit('open')"
@@ -13,7 +16,7 @@
   >
     <div
       class="relative aspect-square w-full overflow-hidden rounded-xl bg-surface-variant shadow-[0_12px_30px_-8px_rgba(0,0,0,0.55),0_2px_6px_rgba(0,0,0,0.35),inset_0_0_0_1px_rgba(255,255,255,0.06)] ring-1 ring-white/10 transition-transform duration-150 active:scale-95 lg:hover:scale-[1.02] lg:hover:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.6)]"
-      :style="scrimStyle"
+      :style="overlayLike ? scrimStyle : undefined"
     >
       <div v-if="coverCount === 0" class="absolute inset-0 flex items-center justify-center">
         <MageIcon name="music" class="h-10 w-10 text-white/40" />
@@ -38,22 +41,40 @@
         </template>
       </div>
 
-      <!-- Bottom frosted scrim so the title stays legible over artwork -->
-      <div
-        class="glass-scrim pointer-events-none absolute inset-x-0 bottom-0 h-[72px]"
-        aria-hidden="true"
-      />
+      <!-- Bottom frosted scrim so the title stays legible over artwork
+           (overlay modes only; "hover" reveals it on hover/focus) -->
+      <template v-if="overlayLike">
+        <div
+          class="glass-scrim pointer-events-none absolute inset-x-0 bottom-0 h-[72px]"
+          :class="hoverRevealClass"
+          aria-hidden="true"
+        />
 
-      <!-- Title at the bottom of the glass; music icon + count on the right.
-           Text color follows the art-dependent scrim tone. -->
-      <div class="scrim-label absolute inset-x-0 bottom-0 flex h-[72px] items-end pb-2 gap-1.5 px-2.5">
-        <PlaylistIcon :icon="mix.icon" class="h-4 w-4 shrink-0" :class="scrimMutedClass" />
-        <p class="min-w-0 flex-1 truncate" :class="scrimTitleClass">{{ mix.name }}</p>
-        <span class="flex shrink-0 items-center gap-1 text-label-sm" :class="scrimMutedClass">
-          <MageIcon name="music" class="h-3.5 w-3.5" />
-          <span class="tabular-nums">{{ mix.trackIds.length }}</span>
-        </span>
-      </div>
+        <!-- Title at the bottom of the glass; music icon + count on the right.
+             Text color follows the art-dependent scrim tone. -->
+        <div
+          class="scrim-label absolute inset-x-0 bottom-0 flex h-[72px] items-end pb-2 gap-1.5 px-2.5"
+          :class="hoverRevealClass"
+        >
+          <PlaylistIcon :icon="mix.icon" class="h-4 w-4 shrink-0" :class="scrimMutedClass" />
+          <p class="min-w-0 flex-1 truncate" :class="scrimTitleClass">{{ mix.name }}</p>
+          <span class="flex shrink-0 items-center gap-1 text-label-sm" :class="scrimMutedClass">
+            <MageIcon name="music" class="h-3.5 w-3.5" />
+            <span class="tabular-nums">{{ mix.trackIds.length }}</span>
+          </span>
+        </div>
+      </template>
+    </div>
+
+    <!-- Caption underneath the art (below mode): plain theme text on the page
+         background, no scrim. -->
+    <div v-if="captionMode === 'below'" class="flex items-center gap-2 px-1 pt-1.5">
+      <PlaylistIcon :icon="mix.icon" class="h-4 w-4 shrink-0 text-on-surface-variant" />
+      <p class="min-w-0 flex-1 truncate text-body-md font-semibold text-on-surface">{{ mix.name }}</p>
+      <span class="flex shrink-0 items-center gap-1 text-label-sm text-on-surface-variant">
+        <MageIcon name="music" class="h-3 w-3" />
+        <span class="tabular-nums">{{ mix.trackIds.length }}</span>
+      </span>
     </div>
   </div>
 </template>
@@ -63,6 +84,7 @@ import { computed, watch } from "vue";
 import MageIcon from "./MageIcon.vue";
 import PlaylistIcon from "@shared/components/PlaylistIcon.vue";
 import { useLibraryStore, albumKeyFor } from "../stores/library";
+import { useSettingsStore } from "../stores/settings";
 import { useCardScrim } from "../composables/useDominantColor";
 import type { Mix } from "@shared/composables/useMixes";
 
@@ -78,6 +100,20 @@ const props = defineProps<{ mix: Mix }>();
 const emit = defineEmits<{ open: [] }>();
 
 const lib = useLibraryStore();
+const settings = useSettingsStore();
+
+/** Where the card shows its caption: overlay scrim, below the art, none —
+ *  the same setting that drives album grid cards. */
+const captionMode = computed(() => settings.albumCardCaption);
+/** Overlay-like modes render the scrim caption on the art box. */
+const overlayLike = computed(() => captionMode.value === "overlay" || captionMode.value === "hover");
+/** In "hover" mode the scrim caption is hidden until the card is hovered or
+ *  keyboard-focused; in plain "overlay" mode it is always visible. */
+const hoverRevealClass = computed(() =>
+  captionMode.value === "hover"
+    ? "opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+    : "",
+);
 
 const trackById = computed(() => new Map(lib.tracks.map((t) => [t.id, t])));
 
