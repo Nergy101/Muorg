@@ -74,6 +74,12 @@ jobs:
             target: ""
             server-target: x86_64-unknown-linux-gnu
             artifact_name: x86_64-linux
+          # Native ARM runner: Tauri cross-linking to aarch64 needs an aarch64
+          # sysroot for webkit2gtk; building on an arm64 host avoids all of it.
+          - platform: ubuntu-24.04-arm
+            target: ""
+            server-target: aarch64-unknown-linux-gnu
+            artifact_name: aarch64-linux
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v7
@@ -125,7 +131,7 @@ jobs:
             client/src-tauri -> target
 
       - name: Install Linux dependencies
-        if: matrix.platform == 'ubuntu-22.04'
+        if: startsWith(matrix.platform, 'ubuntu')
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -225,7 +231,7 @@ jobs:
             ${{ steps.bundle.outputs.path }}/nsis/*.exe.sig
 
       - name: Upload artifacts (Linux)
-        if: matrix.platform == 'ubuntu-22.04'
+        if: startsWith(matrix.platform, 'ubuntu')
         uses: actions/upload-artifact@v7
         with:
           name: muorg-${{ needs.version.outputs.version }}-${{ matrix.artifact_name }}
@@ -259,8 +265,13 @@ jobs:
             -exec cp {} "dist/muorg-${VERSION}-macos.dmg" \; 2>/dev/null || true
           find artifacts -name '*.msi' ! -name '*.sig' \
             -exec cp {} "dist/muorg-${VERSION}-windows.msi" \; 2>/dev/null || true
-          find artifacts -name '*.AppImage' ! -name '*.sig' \
+          # x86_64 keeps the historical linux.AppImage name — the updater's
+          # latest.json and existing installs reference it; aarch64 gets its
+          # own linux-aarch64.AppImage name.
+          find artifacts/muorg-*-x86_64-linux -name '*.AppImage' ! -name '*.sig' \
             -exec cp {} "dist/muorg-${VERSION}-linux.AppImage" \; 2>/dev/null || true
+          find artifacts/muorg-*-aarch64-linux -name '*.AppImage' ! -name '*.sig' \
+            -exec cp {} "dist/muorg-${VERSION}-linux-aarch64.AppImage" \; 2>/dev/null || true
 
           # ── Tauri auto-updater bundle (macOS — referenced by latest.json) ─
           find artifacts -name '*.app.tar.gz' ! -name '*.sig' \
@@ -282,16 +293,18 @@ jobs:
 
           cd artifacts
 
-          linux_sig="$(find . -name '*.AppImage.sig' | head -1)"
+          linux_sig="$(find muorg-*-x86_64-linux -name '*.AppImage.sig' | head -1)"
+          linux_arm_sig="$(find muorg-*-aarch64-linux -name '*.AppImage.sig' | head -1)"
           win_msi_sig="$(find . -name '*.msi.sig' | head -1)"
           mac_sig="$(find . -name '*.app.tar.gz.sig' | head -1)"
 
-          if [ -z "$linux_sig" ] || [ -z "$win_msi_sig" ] || [ -z "$mac_sig" ]; then
+          if [ -z "$linux_sig" ] || [ -z "$linux_arm_sig" ] || [ -z "$win_msi_sig" ] || [ -z "$mac_sig" ]; then
             echo "Missing one or more updater signatures; cannot generate latest.json" >&2
             exit 1
           fi
 
           linux_sig_content="$(tr -d '\n' < "$linux_sig")"
+          linux_arm_sig_content="$(tr -d '\n' < "$linux_arm_sig")"
           win_sig_content="$(tr -d '\n' < "$win_msi_sig")"
           mac_sig_content="$(tr -d '\n' < "$mac_sig")"
 
@@ -307,6 +320,10 @@ jobs:
               "linux-x86_64": {
                 "signature": "${linux_sig_content}",
                 "url": "${BASE_URL}/muorg-${VERSION}-linux.AppImage"
+              },
+              "linux-aarch64": {
+                "signature": "${linux_arm_sig_content}",
+                "url": "${BASE_URL}/muorg-${VERSION}-linux-aarch64.AppImage"
               },
               "windows-x86_64": {
                 "signature": "${win_sig_content}",
