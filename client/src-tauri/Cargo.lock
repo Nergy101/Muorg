@@ -2423,7 +2423,7 @@ dependencies = [
 
 [[package]]
 name = "muorg"
-version = "5.3.10"
+version = "5.3.12"
 dependencies = [
  "axum",
  "base64 0.23.1",
