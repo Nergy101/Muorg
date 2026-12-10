@@ -178,7 +178,10 @@ jobs:
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
             patchelf libasound2-dev \
-            pkg-config libssl-dev libmp3lame-dev
+            pkg-config libssl-dev libmp3lame-dev \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
+            gstreamer1.0-libav gstreamer1.0-alsa gstreamer1.0-pulseaudio
 
       # The shared src/ tree imports @lucide/vue, a ROOT devDependency —
       # install the root manifest too, or vue-tsc can't resolve it from src/.
