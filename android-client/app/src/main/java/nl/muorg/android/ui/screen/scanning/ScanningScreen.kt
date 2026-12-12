@@ -4,9 +4,8 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +17,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +34,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import nl.muorg.android.ui.component.OnboardingHeadline
 import nl.muorg.android.ui.component.OnboardingPage
 import nl.muorg.android.ui.component.OnboardingScreen
@@ -126,11 +129,19 @@ fun ScanningScreen(
 
             ScanBar(progress = barProgress(state), color = accent)
 
+            // A rotating quip under the bar while a local scan runs, so a
+            // long wait reads as intentional. Fixed height so nothing shifts.
+            Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) {
+                if (local && state.phase == ScanPhase.WORKING) {
+                    QuipRotator()
+                }
+            }
+
             Spacer(Modifier.weight(1.2f))
 
             // Holds its height once the scan is over so nothing shifts; tall
-            // enough for the 58.dp "first win" button row.
-            Box(Modifier.height(58.dp), contentAlignment = Alignment.Center) {
+            // enough for the stacked "first win" buttons.
+            Box(Modifier.height(112.dp), contentAlignment = Alignment.Center) {
                 when {
                     state.phase == ScanPhase.WORKING -> {
                         TextButton(onClick = viewModel::skip) {
@@ -138,27 +149,23 @@ fun ScanningScreen(
                         }
                     }
                     // The "first win": a successful scan with tracks pauses here
-                    // and offers to start playing right away.
+                    // and offers to start playing right away. Full-width stacked
+                    // buttons so the labels never clip on narrow phones.
                     state.phase == ScanPhase.DONE && state.trackCount > 0 -> {
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            TextButton(
-                                onClick = viewModel::continueToApp,
-                                modifier = Modifier.weight(1f),
-                            ) {
+                            PrimaryButton(
+                                text = "Play my mix",
+                                onClick = {
+                                    viewModel.playMyMix { tracks ->
+                                        playerViewModel.startShuffleAll(tracks)
+                                    }
+                                },
+                            )
+                            TextButton(onClick = viewModel::continueToApp) {
                                 Text("Open my library", style = OnboardingType.ActionLabel, color = OnboardingBrand.Mist)
-                            }
-                            Box(modifier = Modifier.weight(1f)) {
-                                PrimaryButton(
-                                    text = "Play my mix",
-                                    onClick = {
-                                        viewModel.playMyMix { tracks ->
-                                            playerViewModel.startShuffleAll(tracks)
-                                        }
-                                    },
-                                )
                             }
                         }
                     }
@@ -168,12 +175,62 @@ fun ScanningScreen(
     }
 }
 
+/** Orc-and-music quips cycled under the scan bar, one every [QUIP_INTERVAL_MS]. */
+private val SCAN_QUIPS = listOf(
+    "I only read lossless. My ears have standards.",
+    "If it isn't tagged, did it even happen?",
+    "Counting guitar strings one by one.",
+    "This folder smells like 2007.",
+    "Reading every lyric like a bedtime story.",
+    "No skips. Every track gets a hug.",
+    "FLAC? More like FLAC-ky good taste.",
+    "I'm not slow, I'm thorough. Like a breakdown solo.",
+    "Someone's naming files 'track01.mp3' again, aren't they.",
+    "Covers can be heavy. Literally — some are megabytes.",
+    "Almost done. My axe is getting restless.",
+    "Scanning so hard my tusks are sweating.",
+    "If I find one more 'final_FINAL_mix.mp3'…",
+    "Every album deserves a proper read.",
+    "Hold on, I'm headbanging to the metadata.",
+    "Genres? I collect them like shiny rocks.",
+    "This counts as my cardio.",
+    "Beep boop. Kidding — I'm an orc. Rawr.",
+    "Seven thousand tracks? That's a buffet.",
+    "The loud ones don't get read first. Alphabetically-ish.",
+)
+
+private const val QUIP_INTERVAL_MS = 5_000L
+
+/** Cycles through [SCAN_QUIPS] in random order, one quip per interval. */
+@Composable
+private fun QuipRotator() {
+    val order = remember { SCAN_QUIPS.indices.shuffled() }
+    var position by remember { mutableStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(QUIP_INTERVAL_MS)
+            position = (position + 1) % order.size
+        }
+    }
+
+    Crossfade(targetState = SCAN_QUIPS[order[position]], animationSpec = tween(400), label = "quip") { quip ->
+        Text(
+            text = quip,
+            style = OnboardingType.Body14,
+            color = OnboardingBrand.Mist.copy(alpha = 0.8f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
 private data class ScanCopy(val headline: String, val subtitle: String)
 
 private fun copyFor(state: ScanUiState): ScanCopy = when (state.kind) {
     ScanKind.LOCAL -> when (state.phase) {
         ScanPhase.WORKING -> ScanCopy(
-            headline = "Munching through your music…",
+            headline = "Looking through your music…",
             subtitle = if (state.total == 0) "Counting files…"
             else "${count(state.scanned)} / ${count(state.total)} files",
         )
