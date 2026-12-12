@@ -40,6 +40,10 @@ Pick the path that matches what you want:
 
    Then edit `docker-compose.yml` so the `/path/to/your/music` volume points at your actual music folder.
 
+:::tip
+Besides local folders you can also connect to S3 storage. See [Library remotes — cloud storage (S3-compatible)](https://docs.muorg.nergy.space/docs/server/configuration#libraryremotes--cloud-storage-s3-compatible).
+:::
+
 4. **Start it:**
 
    ```bash
