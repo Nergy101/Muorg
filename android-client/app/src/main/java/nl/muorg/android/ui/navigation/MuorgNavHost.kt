@@ -41,6 +41,7 @@ import nl.muorg.android.ui.screen.search.SearchScreen
 import nl.muorg.android.ui.screen.reports.ReportsScreen
 import nl.muorg.android.ui.screen.stats.StatsScreen
 import nl.muorg.android.ui.screen.scanning.ScanningScreen
+import nl.muorg.android.ui.screen.switching.SwitchingScreen
 import nl.muorg.android.ui.screen.settings.SettingsScreen
 import nl.muorg.android.ui.screen.welcome.WelcomeScreen
 
@@ -199,6 +200,16 @@ fun MuorgNavHost(
                 onFinished = {
                     navController.navigate(navViewModel.resolveStartTab()) {
                         popUpTo(Screen.Scanning.route) { inclusive = true }
+                    }
+                },
+            )
+        }
+
+        composable(Screen.Switching.route) {
+            SwitchingScreen(
+                onFinished = {
+                    navController.navigate(navViewModel.resolveStartTab()) {
+                        popUpTo(Screen.Switching.route) { inclusive = true }
                     }
                 },
             )
@@ -399,6 +410,7 @@ fun MuorgNavHost(
                         popUpTo(0) { inclusive = true }
                     }
                 },
+                onSwitchConfigured = { navController.navigate(Screen.Switching.route) },
                 onOpenReports = { navController.navigate(Screen.Reports.route) },
                 onOpenStats = { navController.navigate(Screen.Stats.route) },
             )

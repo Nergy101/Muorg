@@ -78,6 +78,11 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             preferences.offlineMode.drop(1).collect { load() }
         }
+        // Switching the music source (local <-> server) reloads the shelves
+        // from the new source, same as an offline-mode toggle.
+        viewModelScope.launch {
+            preferences.musicMode.drop(1).collect { load() }
+        }
         load()
     }
 

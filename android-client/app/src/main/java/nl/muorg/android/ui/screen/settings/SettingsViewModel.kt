@@ -420,7 +420,7 @@ class SettingsViewModel @Inject constructor(
 
     fun dismissSwitchDialog() = _uiState.update { it.copy(showSwitchConfirmDialog = false, pendingSourceMode = null) }
 
-    fun confirmSwitchSourceMode(onNavigateToWelcome: () -> Unit) {
+    fun confirmSwitchSourceMode(onNavigateToWelcome: () -> Unit, onSwitchConfigured: () -> Unit = {}) {
         val mode = _uiState.value.pendingSourceMode ?: return
         _uiState.update { it.copy(showSwitchConfirmDialog = false, pendingSourceMode = null) }
         viewModelScope.launch {
@@ -428,10 +428,12 @@ class SettingsViewModel @Inject constructor(
             preferences.setMusicMode(modeStr)
             if (mode == SourceMode.ONLINE_SERVER) {
                 val url = preferences.serverUrl.first()
-                if (url.isEmpty()) onNavigateToWelcome()
+                // Already connected: reset app state and reload from the
+                // server via the switching screen. Not connected: full setup.
+                if (url.isEmpty()) onNavigateToWelcome() else onSwitchConfigured()
             } else {
                 val uris = preferences.localFolderUris.first()
-                if (uris.isEmpty()) onNavigateToWelcome()
+                if (uris.isEmpty()) onNavigateToWelcome() else onSwitchConfigured()
             }
         }
     }

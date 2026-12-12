@@ -96,6 +96,8 @@ sealed class Screen(val route: String) {
     }
     object Connect : Screen("connect")
     object Scanning : Screen("scanning")
+    /** Fullscreen reset shown after switching between an already-configured local and server source. */
+    object Switching : Screen("switching")
     object Library : Screen("library?artistFilter={artistFilter}") {
         fun createRoute(artistFilter: String? = null) =
             if (artistFilter == null) "library"

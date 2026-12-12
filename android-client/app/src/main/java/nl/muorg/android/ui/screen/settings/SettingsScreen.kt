@@ -53,6 +53,7 @@ import nl.muorg.android.ui.icon.MageIcon
 @Composable
 fun SettingsScreen(
     onLoggedOut: () -> Unit,
+    onSwitchConfigured: () -> Unit = {},
     onOpenReports: () -> Unit,
     onOpenStats: () -> Unit = {},
     /** Deep-link target section (e.g. "profiles" from the profile switcher). */
@@ -247,7 +248,7 @@ fun SettingsScreen(
             title = { Text("Switch music source?") },
             text = { Text("Switching wipes the current library cache. Continue?") },
             confirmButton = {
-                TextButton(onClick = { viewModel.confirmSwitchSourceMode(onLoggedOut) }) {
+                TextButton(onClick = { viewModel.confirmSwitchSourceMode(onLoggedOut, onSwitchConfigured) }) {
                     Text("Switch", color = MaterialTheme.colorScheme.error)
                 }
             },
