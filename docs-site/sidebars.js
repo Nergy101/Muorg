@@ -42,6 +42,7 @@ module.exports = {
         { type: "doc", id: "faq", label: "FAQ & Troubleshooting" },
         { type: "doc", id: "compatibility", label: "Version Compatibility" },
         { type: "doc", id: "releases", label: "Release Notes" },
+        { type: "doc", id: "ai", label: "Ugh, AI?" },
       ],
     },
     { type: "doc", id: "development/index", label: "Development" },
