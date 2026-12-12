@@ -5,6 +5,8 @@ description: The Muorg desktop client for macOS, Windows and Linux — home, lib
 
 The Muorg desktop client is built with **Tauri 2 + Vue 3** and runs on macOS, Windows and Linux. Since **v5.0.0** it shares the web client's design language: an app shell with a collapsible sidebar, a Home page, album/artist/playlist views, a glass mini-player and a maximized player — all tinted by a dynamic accent color derived from the playing album's cover.
 
+<img src="/img/screenshots/desktop-home-dark.jpg" alt="Desktop app home (dark)" />
+
 ## Install
 
 Download the installer for your platform from the newest [`desktop-v*` release](https://github.com/Nergy101/Muorg/releases?q=desktop) (desktop releases ship on their own tags, separate from the server/web `v*` releases):
