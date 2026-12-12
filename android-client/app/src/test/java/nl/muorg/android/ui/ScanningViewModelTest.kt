@@ -10,8 +10,10 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import nl.muorg.android.MainDispatcherRule
+import nl.muorg.android.data.api.CatalogTrack
 import nl.muorg.android.data.api.schema.MuorgApi
 import nl.muorg.android.data.preferences.AppPreferences
+import nl.muorg.android.data.repository.LibraryRepository
 import nl.muorg.android.data.repository.LocalLibraryRepository
 import nl.muorg.android.ui.screen.scanning.ScanKind
 import nl.muorg.android.ui.screen.scanning.ScanPhase
@@ -62,6 +64,13 @@ class ScanningViewModelTest {
         return api
     }
 
+    /** A remote library holding [tracks]; an empty one by default. */
+    private fun library(tracks: List<CatalogTrack> = emptyList()): LibraryRepository {
+        val repo = mockk<LibraryRepository>()
+        coEvery { repo.getAllTracks(any()) } returns Result.success(tracks)
+        return repo
+    }
+
     @Test
     fun `local scan reports progress and stays up for the minimum time even when instant`() = runTest {
         val repo = mockk<LocalLibraryRepository>()
@@ -69,7 +78,7 @@ class ScanningViewModelTest {
             secondArg<(Int, Int) -> Unit>().invoke(5, 10)
             10
         }
-        val vm = ScanningViewModel(prefs("local"), mockk(relaxed = true), repo)
+        val vm = ScanningViewModel(prefs("local"), mockk(relaxed = true), repo, library())
 
         runCurrent()
         assertEquals(ScanKind.LOCAL, vm.uiState.value.kind)
@@ -85,7 +94,12 @@ class ScanningViewModelTest {
         assertEquals(10, vm.uiState.value.trackCount)
         assertFalse(vm.uiState.value.finished)
 
+        // A successful scan with tracks pauses on the "first win" panel
+        // instead of moving on by itself.
         advanceTimeBy(DONE_LINGER_MS + 1)
+        assertFalse(vm.uiState.value.finished)
+
+        vm.continueToApp()
         assertTrue(vm.uiState.value.finished)
     }
 
@@ -93,7 +107,7 @@ class ScanningViewModelTest {
     fun `a failed local scan is reported and still lets the user through`() = runTest {
         val repo = mockk<LocalLibraryRepository>()
         coEvery { repo.scanAndSave(any(), any()) } throws IOException("unreadable")
-        val vm = ScanningViewModel(prefs("local"), mockk(relaxed = true), repo)
+        val vm = ScanningViewModel(prefs("local"), mockk(relaxed = true), repo, library())
 
         advanceTimeBy(MIN_VISIBLE_MS + 1)
         assertEquals(ScanPhase.FAILED, vm.uiState.value.phase)
@@ -105,7 +119,7 @@ class ScanningViewModelTest {
     @Test
     fun `server mode keeps waiting while the server reports Scanning`() = runTest {
         val api = serverApi(health("Scanning"), health("Scanning"), health("Healthy"))
-        val vm = ScanningViewModel(prefs("remote"), api, mockk(relaxed = true))
+        val vm = ScanningViewModel(prefs("remote"), api, mockk(relaxed = true), library())
 
         runCurrent()
         assertEquals(ScanKind.REMOTE, vm.uiState.value.kind)
@@ -123,7 +137,7 @@ class ScanningViewModelTest {
     @Test
     fun `a server that is already healthy still waits out the minimum display time`() = runTest {
         val api = serverApi(health("Healthy"))
-        val vm = ScanningViewModel(prefs("remote"), api, mockk(relaxed = true))
+        val vm = ScanningViewModel(prefs("remote"), api, mockk(relaxed = true), library())
 
         runCurrent()
         assertEquals(ScanPhase.WORKING, vm.uiState.value.phase)
@@ -136,7 +150,7 @@ class ScanningViewModelTest {
     @Test
     fun `an unreachable server is retried, not treated as ready`() = runTest {
         val api = serverApi(IOException("no route"), health("Healthy"))
-        val vm = ScanningViewModel(prefs("remote"), api, mockk(relaxed = true))
+        val vm = ScanningViewModel(prefs("remote"), api, mockk(relaxed = true), library())
 
         runCurrent()
         assertTrue(vm.uiState.value.serverUnreachable)
@@ -148,7 +162,7 @@ class ScanningViewModelTest {
     @Test
     fun `skipping leaves at once and stops polling the server`() = runTest {
         val api = serverApi(health("Scanning"))
-        val vm = ScanningViewModel(prefs("remote"), api, mockk(relaxed = true))
+        val vm = ScanningViewModel(prefs("remote"), api, mockk(relaxed = true), library())
         runCurrent()
 
         vm.skip()
@@ -156,5 +170,56 @@ class ScanningViewModelTest {
 
         advanceTimeBy(POLL_MS * 5)
         coVerify(exactly = 1) { api.health() }
+    }
+
+    private fun track(id: Int) = CatalogTrack(
+        id = id,
+        path = "/m/$id.mp3",
+        rootId = 1,
+        title = "t$id",
+        artist = "A",
+        album = "Album",
+        albumArtist = "A",
+        featuring = null,
+        year = 2020,
+        genre = "Metal",
+        trackNumber = id,
+        discNumber = 1,
+        durationSecs = 180.0,
+        format = "mp3",
+        mtimeSecs = 0,
+        hasCover = false,
+        rating = null,
+        playCount = 0,
+        lastPlayedAt = null,
+    )
+
+    @Test
+    fun `a server that is ready with tracks pauses on the first win and playMyMix hands over the library`() = runTest {
+        val tracks = listOf(track(1), track(2), track(3))
+        val api = serverApi(health("Healthy"))
+        val vm = ScanningViewModel(prefs("remote"), api, mockk(relaxed = true), library(tracks))
+
+        advanceTimeBy(MIN_VISIBLE_MS + DONE_LINGER_MS + 1)
+        assertEquals(ScanPhase.DONE, vm.uiState.value.phase)
+        assertEquals(3, vm.uiState.value.trackCount)
+        assertFalse(vm.uiState.value.finished)
+
+        var played: List<CatalogTrack>? = null
+        vm.playMyMix { played = it }
+        runCurrent()
+        assertEquals(tracks, played)
+        assertTrue(vm.uiState.value.finished)
+    }
+
+    @Test
+    fun `a ready but empty library moves on by itself`() = runTest {
+        val api = serverApi(health("Healthy"))
+        val vm = ScanningViewModel(prefs("remote"), api, mockk(relaxed = true), library(emptyList()))
+
+        advanceTimeBy(MIN_VISIBLE_MS + DONE_LINGER_MS + 1)
+        assertEquals(ScanPhase.DONE, vm.uiState.value.phase)
+        assertEquals(0, vm.uiState.value.trackCount)
+        assertTrue(vm.uiState.value.finished)
     }
 }

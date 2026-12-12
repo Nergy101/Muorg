@@ -195,6 +195,7 @@ fun MuorgNavHost(
 
         composable(Screen.Scanning.route) {
             ScanningScreen(
+                playerViewModel = playerViewModel,
                 onFinished = {
                     navController.navigate(navViewModel.resolveStartTab()) {
                         popUpTo(Screen.Scanning.route) { inclusive = true }

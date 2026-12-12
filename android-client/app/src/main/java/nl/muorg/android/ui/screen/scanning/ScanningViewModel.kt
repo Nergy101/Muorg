@@ -12,8 +12,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import nl.muorg.android.data.api.CatalogTrack
 import nl.muorg.android.data.api.schema.MuorgApi
 import nl.muorg.android.data.preferences.AppPreferences
+import nl.muorg.android.data.repository.LibraryRepository
 import nl.muorg.android.data.repository.LocalLibraryRepository
 import javax.inject.Inject
 
@@ -60,10 +62,14 @@ class ScanningViewModel @Inject constructor(
     private val preferences: AppPreferences,
     private val api: MuorgApi,
     private val localLibraryRepository: LocalLibraryRepository,
+    private val libraryRepository: LibraryRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ScanUiState())
     val uiState: StateFlow<ScanUiState> = _uiState.asStateFlow()
+
+    /** Tracks fetched for the remote "first win", reused by [playMyMix]. */
+    private var readyTracks: List<CatalogTrack> = emptyList()
 
     private val work: Job = viewModelScope.launch {
         val kind = if (preferences.musicMode.first() == "local") ScanKind.LOCAL else ScanKind.REMOTE
@@ -76,9 +82,20 @@ class ScanningViewModel @Inject constructor(
         }
         minimumVisible.join()
 
+        if (succeeded && kind == ScanKind.REMOTE) {
+            // So the "first win" knows whether there is anything to play.
+            readyTracks = libraryRepository.getAllTracks().getOrNull() ?: emptyList()
+            _uiState.update { it.copy(trackCount = readyTracks.size) }
+        }
+
         _uiState.update { it.copy(phase = if (succeeded) ScanPhase.DONE else ScanPhase.FAILED) }
         delay(DONE_LINGER_MS)
-        _uiState.update { it.copy(finished = true) }
+        // A successful scan with tracks pauses on the "first win" panel and
+        // waits for the user; anything else (failure, empty library) moves
+        // on by itself as before.
+        if (!(succeeded && _uiState.value.trackCount > 0)) {
+            _uiState.update { it.copy(finished = true) }
+        }
     }
 
     /**
@@ -89,6 +106,26 @@ class ScanningViewModel @Inject constructor(
     fun skip() {
         work.cancel()
         _uiState.update { it.copy(finished = true) }
+    }
+
+    /** Leaves the "first win" panel without playing anything. */
+    fun continueToApp() {
+        work.cancel()
+        _uiState.update { it.copy(finished = true) }
+    }
+
+    /** Starts playback of the freshly scanned library, then leaves for the app. */
+    fun playMyMix(onTracks: (List<CatalogTrack>) -> Unit) {
+        work.cancel()
+        viewModelScope.launch {
+            val tracks = if (_uiState.value.kind == ScanKind.LOCAL) {
+                localLibraryRepository.getAllTracks()
+            } else {
+                readyTracks
+            }
+            _uiState.update { it.copy(finished = true) }
+            if (tracks.isNotEmpty()) onTracks(tracks)
+        }
     }
 
     /**

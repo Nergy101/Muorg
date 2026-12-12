@@ -5,10 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import nl.muorg.android.data.api.AlbumGroup
@@ -29,6 +31,8 @@ data class HomeUiState(
     val mostPlayed: List<AlbumGroup> = emptyList(),
     val recentlyPlayed: List<AlbumGroup> = emptyList(),
     val isOfflineMode: Boolean = false,
+    /** True in local mode, so the empty state can point at folder setup. */
+    val isLocal: Boolean = false,
     /** True while the local library's automatic first scan is running. */
     val isScanning: Boolean = false,
     val scanProgress: Int = 0,
@@ -55,6 +59,10 @@ class HomeViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    /** Home shelf order/visibility chosen in customize mode. */
+    val homeSections: StateFlow<List<String>> = preferences.homeSections
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppPreferences.HOME_SECTION_IDS)
 
     val janitorAwake: StateFlow<Boolean> = janitorEasterEgg.awake
 
@@ -94,7 +102,7 @@ class HomeViewModel @Inject constructor(
                 }
                 return@launch
             }
-            _uiState.update { it.copy(loading = true, error = null, isOfflineMode = false) }
+            _uiState.update { it.copy(loading = true, error = null, isOfflineMode = false, isLocal = local) }
             setRefreshing("recommended", true)
             setRefreshing("mixes", true)
             val result = if (local) {
@@ -215,6 +223,34 @@ class HomeViewModel @Inject constructor(
         setRefreshing("mixes", true)
         _uiState.update { it.copy(mixes = mixRepository.roll(tracks)) }
         setRefreshing("mixes", false)
+    }
+
+    /** Moves a Home shelf [delta] places (negative = up) and persists the order. */
+    fun moveSection(id: String, delta: Int) {
+        viewModelScope.launch {
+            val current = homeSections.value
+            val from = current.indexOf(id)
+            val to = (from + delta).coerceIn(0, current.lastIndex)
+            if (from < 0 || from == to) return@launch
+            preferences.setHomeSections(current.toMutableList().apply { add(to, removeAt(from)) })
+        }
+    }
+
+    /** Hides a Home shelf, or shows it again at the end of the order. */
+    fun setSectionVisible(id: String, visible: Boolean) {
+        viewModelScope.launch {
+            val current = homeSections.value
+            val next = if (visible) {
+                if (id in current) current else current + id
+            } else {
+                current - id
+            }
+            preferences.setHomeSections(next)
+        }
+    }
+
+    fun resetHomeSections() {
+        viewModelScope.launch { preferences.setHomeSections(AppPreferences.HOME_SECTION_IDS) }
     }
 
     fun tracksForMix(mix: Mix): List<CatalogTrack> = mixRepository.tracksFor(mix)

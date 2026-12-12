@@ -4,7 +4,9 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,6 +35,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import nl.muorg.android.ui.component.OnboardingHeadline
 import nl.muorg.android.ui.component.OnboardingPage
 import nl.muorg.android.ui.component.OnboardingScreen
+import nl.muorg.android.ui.component.PrimaryButton
+import nl.muorg.android.ui.player.PlayerViewModel
 import nl.muorg.android.ui.component.OrcMotion
 import nl.muorg.android.ui.component.OrcPortrait
 import nl.muorg.android.ui.component.OrcStage
@@ -50,6 +54,7 @@ import java.text.NumberFormat
 @Composable
 fun ScanningScreen(
     onFinished: () -> Unit,
+    playerViewModel: PlayerViewModel,
     viewModel: ScanningViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -123,11 +128,39 @@ fun ScanningScreen(
 
             Spacer(Modifier.weight(1.2f))
 
-            // Holds its height once the scan is over so nothing shifts.
-            Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
-                if (state.phase == ScanPhase.WORKING) {
-                    TextButton(onClick = viewModel::skip) {
-                        Text("Skip", style = OnboardingType.ActionLabel, color = OnboardingBrand.Mist)
+            // Holds its height once the scan is over so nothing shifts; tall
+            // enough for the 58.dp "first win" button row.
+            Box(Modifier.height(58.dp), contentAlignment = Alignment.Center) {
+                when {
+                    state.phase == ScanPhase.WORKING -> {
+                        TextButton(onClick = viewModel::skip) {
+                            Text("Skip", style = OnboardingType.ActionLabel, color = OnboardingBrand.Mist)
+                        }
+                    }
+                    // The "first win": a successful scan with tracks pauses here
+                    // and offers to start playing right away.
+                    state.phase == ScanPhase.DONE && state.trackCount > 0 -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            TextButton(
+                                onClick = viewModel::continueToApp,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Open my library", style = OnboardingType.ActionLabel, color = OnboardingBrand.Mist)
+                            }
+                            Box(modifier = Modifier.weight(1f)) {
+                                PrimaryButton(
+                                    text = "Play my mix",
+                                    onClick = {
+                                        viewModel.playMyMix { tracks ->
+                                            playerViewModel.startShuffleAll(tracks)
+                                        }
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -156,7 +189,11 @@ private fun copyFor(state: ScanUiState): ScanCopy = when (state.kind) {
         ScanPhase.FAILED -> ScanCopy("Hit a snag.", "The scan didn’t finish. You can rescan from Settings.")
     }
     else -> when (state.phase) {
-        ScanPhase.DONE -> ScanCopy("Server’s ready!", "Your library is all set.")
+        ScanPhase.DONE -> ScanCopy(
+            "Server’s ready!",
+            if (state.trackCount == 1) "1 track ready."
+            else "${count(state.trackCount)} tracks ready.",
+        )
         // The server never "fails" here: it is polled until it answers.
         else -> ScanCopy(
             headline = "Waking up your server…",
