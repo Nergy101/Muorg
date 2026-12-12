@@ -87,10 +87,6 @@ The Android app can also run fully offline: pick **Local Library** on the welcom
 
 4. **Clean up** — open a track and use the metadata editor. Turn on *backup before write* in Settings and every tag write keeps a copy of the original first, so mistakes are recoverable.
 
-:::tip Android without a server
-The Android app can also run fully offline: pick **Local Library** on the welcome screen and point it at folders on the device. See [Android App](/docs/android/).
-:::
-
 ---
 
 ## Next steps
