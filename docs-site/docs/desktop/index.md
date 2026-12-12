@@ -48,7 +48,10 @@ Folders can be added and removed later from the **Folders** section in the sideb
 
 **Recommended** albums and genre-based **mixes** (4-cover mosaics with a colored icon and a marquee of the artists in the mix) fill the first rows. Hover a card for play/shuffle; right-click for the context menu.
 
-![Desktop app home](/img/screenshots/desktop-home.jpg)
+<div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start" }}>
+  <img src="/img/screenshots/desktop-home.jpg" alt="Desktop app home (light)" style={{ width: "49%" }} />
+  <img src="/img/screenshots/desktop-home-dark.jpg" alt="Desktop app home (dark)" style={{ width: "49%" }} />
+</div>
 
 ## The library
 
@@ -58,11 +61,17 @@ Three views, switchable from the top bar:
 - **Artists** — artist cards with a mosaic of their first and last albums. Open one for their albums and a full track list.
 - **Tracks** — compact track rows: index, cover, title (artist · album), format, rating, duration, and a 3-dots menu. Sort and genre controls work here too.
 
-![Desktop app library](/img/screenshots/desktop-library.jpg)
+<div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start" }}>
+  <img src="/img/screenshots/desktop-library.jpg" alt="Desktop app library (light)" style={{ width: "49%" }} />
+  <img src="/img/screenshots/desktop-library-dark.jpg" alt="Desktop app library (dark)" style={{ width: "49%" }} />
+</div>
 
 Search (top bar) filters across titles, artists, albums and file names, with recent searches and results as cards or track rows. Right-click a recent result to remove it or jump to its album/artist.
 
-![Desktop app search](/img/screenshots/desktop-search.jpg)
+<div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start" }}>
+  <img src="/img/screenshots/desktop-search.jpg" alt="Desktop app search (light)" style={{ width: "49%" }} />
+  <img src="/img/screenshots/desktop-search-dark.jpg" alt="Desktop app search (dark)" style={{ width: "49%" }} />
+</div>
 
 **Multi-select** with `Shift`-click, `Cmd/Ctrl`-click or `Cmd/Ctrl+A`, then apply a bulk action: edit metadata, add to a playlist, add to the queue, or remove from the library.
 
@@ -70,7 +79,10 @@ Search (top bar) filters across titles, artists, albums and file names, with rec
 
 The **album view** shows the cover, artist (clickable), year, genre and track rows with format, rating and a 3-dots menu, plus Play / Shuffle / Add to queue / 3-dots actions in the album's own accent color. The **artist view** lists their albums as cards (hover for play/shuffle, right-click for the context menu) and all their tracks as rows.
 
-![Desktop app album detail](/img/screenshots/desktop-album.jpg)
+<div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start" }}>
+  <img src="/img/screenshots/desktop-album.jpg" alt="Desktop app album detail (light)" style={{ width: "49%" }} />
+  <img src="/img/screenshots/desktop-album-dark.jpg" alt="Desktop app album detail (dark)" style={{ width: "49%" }} />
+</div>
 
 ## Editing metadata
 
@@ -94,13 +106,19 @@ With **backup before write** enabled (Settings → Library), Muorg copies the or
 - **Mixes** — genre-based mixes shown on Home; open one to see it as a playlist view.
 - **Export to M3U** — from a playlist's context menu. Paths are written relative to the music root folder configured in **Settings → Export & Rockbox**.
 
-![Desktop app playlists](/img/screenshots/desktop-playlists.jpg)
+<div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start" }}>
+  <img src="/img/screenshots/desktop-playlists.jpg" alt="Desktop app playlists (light)" style={{ width: "49%" }} />
+  <img src="/img/screenshots/desktop-playlists-dark.jpg" alt="Desktop app playlists (dark)" style={{ width: "49%" }} />
+</div>
 
 ## Queue
 
 Add tracks from any context menu (**Add to queue**). The **Queue** view lists them with index, cover, title, artist, album, format, rating, duration and a 3-dots menu; reorder by drag-and-drop. The maximized player has a collapsible queue side panel next to the controls.
 
-![Desktop app queue](/img/screenshots/desktop-queue.jpg)
+<div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start" }}>
+  <img src="/img/screenshots/desktop-queue.jpg" alt="Desktop app queue (light)" style={{ width: "49%" }} />
+  <img src="/img/screenshots/desktop-queue-dark.jpg" alt="Desktop app queue (dark)" style={{ width: "49%" }} />
+</div>
 
 ## Reports and statistics
 
@@ -118,13 +136,19 @@ From the results you can **save the report as a playlist** for auditing, **apply
 
 **Statistics** shows your listening for the last 7 / 30 / 90 days: top tracks, artists and albums, genre distribution, tracks per release year, and format distribution.
 
-![Desktop app statistics](/img/screenshots/desktop-stats.jpg)
+<div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start" }}>
+  <img src="/img/screenshots/desktop-stats.jpg" alt="Desktop app statistics (light)" style={{ width: "49%" }} />
+  <img src="/img/screenshots/desktop-stats-dark.jpg" alt="Desktop app statistics (dark)" style={{ width: "49%" }} />
+</div>
 
 ## Playback
 
 The **mini-player** offers play/pause, previous/next, seek, volume, shuffle, a repeat cycle (off → all → one), favorite and a star rating. The **maximized player** (click the mini-player) shows large album art over a blurred cover backdrop, a glass controls panel in the album's accent color, and a collapsible queue side panel. Press `Escape` to go back.
 
-![Desktop app maximized player](/img/screenshots/desktop-player-max.jpg)
+<div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start" }}>
+  <img src="/img/screenshots/desktop-player-max.jpg" alt="Desktop app maximized player (light)" style={{ width: "49%" }} />
+  <img src="/img/screenshots/desktop-player-max-dark.jpg" alt="Desktop app maximized player (dark)" style={{ width: "49%" }} />
+</div>
 
 The **accent color** is derived from the playing album's cover (most common color, with a saturation/lightness clamp) and tints the mini-player, the maximized player, the progress and volume bars, and action buttons. You can pin a fixed accent in **Settings → Appearance** instead.
 
@@ -143,7 +167,10 @@ The **accent color** is derived from the playing album's cover (most common colo
 
 **Settings** is organized in collapsible sections: **Muorg Info** (version, update check), **Appearance** (theme, accent color, card layout — glass overlay or text below the card — and album art corners), **Playback** (queue behavior, mini player, audio), **Library** (sorting and result display), **Export & Rockbox**, **Smart Transform & Metadata Editing**, **Offline**, **Server** (connection, folders, device and library stats), and **Development**.
 
-![Desktop app settings](/img/screenshots/desktop-settings.jpg)
+<div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start" }}>
+  <img src="/img/screenshots/desktop-settings.jpg" alt="Desktop app settings (light)" style={{ width: "49%" }} />
+  <img src="/img/screenshots/desktop-settings-dark.jpg" alt="Desktop app settings (dark)" style={{ width: "49%" }} />
+</div>
 
 :::info Client ↔ server compatibility
 See [Version Compatibility](/docs/compatibility) for which client versions work with which server versions.
