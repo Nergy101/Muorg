@@ -38,9 +38,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -57,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import nl.muorg.android.R
+import nl.muorg.android.data.preferences.AppPreferences
 import nl.muorg.android.data.repository.Mix
 import nl.muorg.android.ui.screen.settings.ProfilesViewModel
 import nl.muorg.android.ui.component.AlbumCard
@@ -97,6 +102,10 @@ fun HomeScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val profilesState by profilesViewModel.uiState.collectAsStateWithLifecycle()
+    val sections by viewModel.homeSections.collectAsStateWithLifecycle()
+    // Customize mode is per-visit: reordering/hiding persists, the mode itself
+    // does not.
+    var customizing by rememberSaveable { mutableStateOf(false) }
 
     // Local mode's automatic first scan: while it runs, a full-screen loader
     // with the scanner bar replaces the page. It hides itself as soon as the
@@ -134,7 +143,9 @@ fun HomeScreen(
                 } else {
                     null
                 },
+                customizing = customizing,
                 onLogoTapped = viewModel::onLogoTapped,
+                onToggleCustomize = { customizing = !customizing },
                 onShuffleAll = {
                     playerViewModel.startShuffleAll(
                         viewModel.allTracks().shuffled().take(SHUFFLE_ALL_COUNT)
@@ -152,7 +163,11 @@ fun HomeScreen(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 EmptyState(
                     title = "Your library is empty",
-                    body = "Add music to your server and rescan to see it here.",
+                    body = if (state.isLocal) {
+                        "Point Muorg at a folder with music (Settings → Music source), then rescan."
+                    } else {
+                        "Add music to your server and rescan to see it here."
+                    },
                 )
             }
         }
@@ -166,124 +181,208 @@ fun HomeScreen(
             return@LazyVerticalGrid
         }
 
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            ShelfHeader(
-                icon = "heart",
-                title = "Recommended",
-                busy = "recommended" in state.refreshing,
-                onRefresh = viewModel::refreshRecommended,
-            )
-        }
-
-        if (state.error != null) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(
-                    text = "Couldn't load recommended.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
-            }
-        }
-
-        items(state.recommended, key = { it.albumName + it.artist }) { album ->
-            AlbumCard(
-                album = album,
-                baseUrl = baseUrl,
-                imageLoader = imageLoader,
-                onClick = { onOpenAlbum(album.albumName) },
-                onViewArtist = album.artist.takeIf { Discography.isLinkable(it) }?.let { name -> { onViewArtist(name) } },
-            )
-        }
-
-        if (state.loading && state.recommended.isEmpty()) {
-            items(4) { ShelfSkeletonCard() }
-        }
-
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column {
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-                ShelfHeader(
-                    icon = "color-swatch",
-                    title = "Mixes",
-                    busy = "mixes" in state.refreshing,
-                    onRefresh = viewModel::refreshMixes,
-                )
-            }
-        }
-
-        items(state.mixes, key = { it.name }) { mix ->
-            MixCard(
-                mix = mix,
-                // Resolved once per lineup: local art files in local mode,
-                // server cover URLs otherwise.
-                covers = remember(mix.coverTrackIds, baseUrl) {
-                    mix.coverTrackIds.map {
-                        coverModelFor(viewModel.trackFor(it)?.localCoverPath, it, baseUrl)
+        // Shelves render in the order chosen in customize mode; hidden ones
+        // drop out here and are listed at the bottom while customizing.
+        sections.forEachIndexed { index, id ->
+            when (id) {
+                "recommended" -> {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        ShelfHeader(
+                            icon = "heart",
+                            title = "Recommended",
+                            busy = "recommended" in state.refreshing,
+                            onRefresh = viewModel::refreshRecommended,
+                            customizing = customizing,
+                            canMoveUp = index > 0,
+                            canMoveDown = index < sections.lastIndex,
+                            onMoveUp = { viewModel.moveSection(id, -1) },
+                            onMoveDown = { viewModel.moveSection(id, 1) },
+                            onHide = { viewModel.setSectionVisible(id, false) },
+                            showDivider = index > 0,
+                        )
                     }
-                },
-                imageLoader = imageLoader,
-                onClick = { onOpenMix(mix.id) },
-            )
-        }
 
-        if (state.loading && state.mixes.isEmpty()) {
-            items(4) { ShelfSkeletonCard() }
-        }
+                    if (state.error != null) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                text = "Couldn't load recommended.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                    }
 
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column {
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-                ShelfHeader(
-                    icon = "chart-up",
-                    title = "Most Played",
-                    busy = "most" in state.refreshing,
-                    onRefresh = viewModel::refreshMostPlayed,
-                )
+                    items(state.recommended, key = { it.albumName + it.artist }) { album ->
+                        AlbumCard(
+                            album = album,
+                            baseUrl = baseUrl,
+                            imageLoader = imageLoader,
+                            onClick = { onOpenAlbum(album.albumName) },
+                            onViewArtist = album.artist.takeIf { Discography.isLinkable(it) }?.let { name -> { onViewArtist(name) } },
+                        )
+                    }
+
+                    if (state.loading && state.recommended.isEmpty()) {
+                        items(4) { ShelfSkeletonCard() }
+                    }
+                }
+                "mixes" -> {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        ShelfHeader(
+                            icon = "color-swatch",
+                            title = "Mixes",
+                            busy = "mixes" in state.refreshing,
+                            onRefresh = viewModel::refreshMixes,
+                            customizing = customizing,
+                            canMoveUp = index > 0,
+                            canMoveDown = index < sections.lastIndex,
+                            onMoveUp = { viewModel.moveSection(id, -1) },
+                            onMoveDown = { viewModel.moveSection(id, 1) },
+                            onHide = { viewModel.setSectionVisible(id, false) },
+                            showDivider = index > 0,
+                        )
+                    }
+
+                    items(state.mixes, key = { it.name }) { mix ->
+                        MixCard(
+                            mix = mix,
+                            // Resolved once per lineup: local art files in local mode,
+                            // server cover URLs otherwise.
+                            covers = remember(mix.coverTrackIds, baseUrl) {
+                                mix.coverTrackIds.map {
+                                    coverModelFor(viewModel.trackFor(it)?.localCoverPath, it, baseUrl)
+                                }
+                            },
+                            imageLoader = imageLoader,
+                            onClick = { onOpenMix(mix.id) },
+                        )
+                    }
+
+                    if (state.loading && state.mixes.isEmpty()) {
+                        items(4) { ShelfSkeletonCard() }
+                    }
+                }
+                "most" -> {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        ShelfHeader(
+                            icon = "chart-up",
+                            title = "Most Played",
+                            busy = "most" in state.refreshing,
+                            onRefresh = viewModel::refreshMostPlayed,
+                            customizing = customizing,
+                            canMoveUp = index > 0,
+                            canMoveDown = index < sections.lastIndex,
+                            onMoveUp = { viewModel.moveSection(id, -1) },
+                            onMoveDown = { viewModel.moveSection(id, 1) },
+                            onHide = { viewModel.setSectionVisible(id, false) },
+                            showDivider = index > 0,
+                        )
+                    }
+
+                    items(state.mostPlayed, key = { "top-" + it.albumName + it.artist }) { album ->
+                        AlbumCard(
+                            album = album,
+                            baseUrl = baseUrl,
+                            imageLoader = imageLoader,
+                            onClick = { onOpenAlbum(album.albumName) },
+                            onViewArtist = album.artist.takeIf { Discography.isLinkable(it) }?.let { name -> { onViewArtist(name) } },
+                        )
+                    }
+
+                    if (state.loading && state.mostPlayed.isEmpty()) {
+                        items(4) { ShelfSkeletonCard() }
+                    }
+                }
+                "recent" -> {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        ShelfHeader(
+                            icon = "clock",
+                            title = "Recently Played",
+                            busy = "recent" in state.refreshing,
+                            onRefresh = viewModel::refreshRecentlyPlayed,
+                            customizing = customizing,
+                            canMoveUp = index > 0,
+                            canMoveDown = index < sections.lastIndex,
+                            onMoveUp = { viewModel.moveSection(id, -1) },
+                            onMoveDown = { viewModel.moveSection(id, 1) },
+                            onHide = { viewModel.setSectionVisible(id, false) },
+                            showDivider = index > 0,
+                        )
+                    }
+
+                    items(state.recentlyPlayed, key = { "recent-" + it.albumName + it.artist }) { album ->
+                        AlbumCard(
+                            album = album,
+                            baseUrl = baseUrl,
+                            imageLoader = imageLoader,
+                            onClick = { onOpenAlbum(album.albumName) },
+                            onViewArtist = album.artist.takeIf { Discography.isLinkable(it) }?.let { name -> { onViewArtist(name) } },
+                        )
+                    }
+
+                    if (state.loading && state.recentlyPlayed.isEmpty()) {
+                        items(4) { ShelfSkeletonCard() }
+                    }
+                }
             }
         }
 
-        items(state.mostPlayed, key = { "top-" + it.albumName + it.artist }) { album ->
-            AlbumCard(
-                album = album,
-                baseUrl = baseUrl,
-                imageLoader = imageLoader,
-                onClick = { onOpenAlbum(album.albumName) },
-                onViewArtist = album.artist.takeIf { Discography.isLinkable(it) }?.let { name -> { onViewArtist(name) } },
-            )
-        }
-
-        if (state.loading && state.mostPlayed.isEmpty()) {
-            items(4) { ShelfSkeletonCard() }
-        }
-
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column {
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-                ShelfHeader(
-                    icon = "clock",
-                    title = "Recently Played",
-                    busy = "recent" in state.refreshing,
-                    onRefresh = viewModel::refreshRecentlyPlayed,
-                )
+        // While customizing, hidden shelves are listed so they can be shown
+        // again, with a reset for the default order.
+        if (customizing) {
+            val hidden = AppPreferences.HOME_SECTION_IDS - sections.toSet()
+            if (hidden.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column {
+                        Spacer(Modifier.height(12.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                        Text(
+                            text = "Hidden sections",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 24.dp, bottom = 4.dp),
+                        )
+                    }
+                }
+                items(hidden, key = { it }) { id ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = SECTION_TITLES.getValue(id),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { viewModel.setSectionVisible(id, true) },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MageIcon(
+                                name = "eye",
+                                tint = MaterialTheme.colorScheme.primary,
+                                contentDescription = "Show ${SECTION_TITLES.getValue(id)}",
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
             }
-        }
-
-        items(state.recentlyPlayed, key = { "recent-" + it.albumName + it.artist }) { album ->
-            AlbumCard(
-                album = album,
-                baseUrl = baseUrl,
-                imageLoader = imageLoader,
-                onClick = { onOpenAlbum(album.albumName) },
-                onViewArtist = album.artist.takeIf { Discography.isLinkable(it) }?.let { name -> { onViewArtist(name) } },
-            )
-        }
-
-        if (state.loading && state.recentlyPlayed.isEmpty()) {
-            items(4) { ShelfSkeletonCard() }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                TextButton(onClick = viewModel::resetHomeSections) {
+                    Text("Reset to default order")
+                }
+            }
         }
     }
 }
@@ -310,6 +409,8 @@ private fun ShelfSkeletonCard(modifier: Modifier = Modifier) {
 private fun HomeHeader(
     shuffleEnabled: Boolean,
     profileLabel: String?,
+    customizing: Boolean,
+    onToggleCustomize: () -> Unit,
     onShuffleAll: () -> Unit,
     onLogoTapped: () -> Unit,
 ) {
@@ -334,6 +435,25 @@ private fun HomeHeader(
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onToggleCustomize,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            MageIcon(
+                name = if (customizing) "check" else "pencil",
+                tint = if (customizing) MaterialTheme.colorScheme.primary
+                       else MaterialTheme.colorScheme.onSurfaceVariant,
+                contentDescription = if (customizing) "Done customizing" else "Customize home",
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(Modifier.width(4.dp))
         if (profileLabel != null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -443,10 +563,19 @@ private fun OfflineModePlaceholder() {
     }
 }
 
+/** Shelf id -> display title, for the customize-mode hidden list. */
+private val SECTION_TITLES = mapOf(
+    "recommended" to "Recommended",
+    "mixes" to "Mixes",
+    "most" to "Most Played",
+    "recent" to "Recently Played",
+)
+
 /**
  * Shelf title with its Mage glyph and the circular refresh control on the
  * right. The bottom spacing belongs to the row, not the heading, so the button
- * centres on the heading's own centre line.
+ * centres on the heading's own centre line. In customize mode the refresh
+ * control is swapped for move/hide controls.
  */
 @Composable
 private fun ShelfHeader(
@@ -454,6 +583,13 @@ private fun ShelfHeader(
     title: String,
     busy: Boolean,
     onRefresh: () -> Unit,
+    customizing: Boolean = false,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {},
+    onHide: () -> Unit = {},
+    showDivider: Boolean = false,
 ) {
     val spin = rememberInfiniteTransition(label = "refreshSpin")
     val angle by spin.animateFloat(
@@ -463,50 +599,107 @@ private fun ShelfHeader(
         label = "refreshAngle",
     )
 
-    Row(
+    Column {
+        if (showDivider) {
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 24.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MageIcon(
+                name = icon,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            if (customizing) {
+                HeaderIconButton(
+                    icon = "arrow-up",
+                    contentDescription = "Move $title up",
+                    enabled = canMoveUp,
+                    onClick = onMoveUp,
+                )
+                HeaderIconButton(
+                    icon = "arrow-down",
+                    contentDescription = "Move $title down",
+                    enabled = canMoveDown,
+                    onClick = onMoveDown,
+                )
+                HeaderIconButton(
+                    icon = "eye-off",
+                    contentDescription = "Hide $title",
+                    enabled = true,
+                    onClick = onHide,
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onRefresh,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GlassSurface(
+                        material = GlassMaterial.Glass,
+                        shape = MuorgShapes.pill,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        MageIcon(
+                            name = "refresh",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            contentDescription = "New $title",
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(16.dp)
+                                .graphicsLayer { rotationZ = if (busy) angle else 0f },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Small circular header button used by customize mode. */
+@Composable
+private fun HeaderIconButton(
+    icon: String,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
+               else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 24.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .size(40.dp)
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
     ) {
         MageIcon(
             name = icon,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp),
+            tint = tint,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(18.dp),
         )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onRefresh,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            GlassSurface(
-                material = GlassMaterial.Glass,
-                shape = MuorgShapes.pill,
-                modifier = Modifier.size(36.dp),
-            ) {
-                MageIcon(
-                    name = "refresh",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    contentDescription = "New $title",
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(16.dp)
-                        .graphicsLayer { rotationZ = if (busy) angle else 0f },
-                )
-            }
-        }
     }
 }
 

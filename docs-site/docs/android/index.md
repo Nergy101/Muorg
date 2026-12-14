@@ -100,6 +100,8 @@ Long-press your home screen, open the widget picker, and add a **Muorg** widget.
 - **Now Playing** (resizable, from a 2×1 row up to 4×2 and beyond) — cover art, track title, artist and album, and transport controls: previous, play/pause, next, and a favorite toggle. Small sizes show the compact row; taller sizes show the full layout. Tap the widget body to open the app.
 - **Recently played** (a 4×4 list) — your most recently played tracks with their covers. Tap a row to play that track, the refresh button to reload the list, or the header to open the app.
 
+![Muorg home-screen widgets on an Android emulator — Now Playing (top) and Recently played (below)](/img/screenshots/android-widgets.jpg)
+
 The widgets update whenever playback state changes in the app, and they remember the last state across reboots — after a restart the Now Playing widget still shows the last track (with its cached cover) and its buttons keep working even if the app was closed. If a widget ever looks stuck, remove and re-add it, or reopen the app.
 
 ## Settings
