@@ -22,6 +22,7 @@ import nl.muorg.android.data.preferences.AppPreferences
 import nl.muorg.android.data.repository.DownloadProgress
 import nl.muorg.android.data.repository.LocalLibraryRepository
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.decodeFromString
 import nl.muorg.android.data.api.CatalogTrack
 import nl.muorg.android.data.api.SmartRule
 import nl.muorg.android.data.repository.LibraryRepository
@@ -60,6 +61,8 @@ data class PlaylistsUiState(
     val smartIcon: String = PlaylistIconDefaults.VALUE,
     val smartRules: List<SmartRule> = listOf(SmartRule("genre", "contains", "")),
     val smartSaving: Boolean = false,
+    /** Set while the smart dialog edits an existing playlist's rules. */
+    val editingSmartId: Int? = null,
     /**
      * Offline mode is on: the list shows downloaded playlists only, and
      * every server operation (create, pin, rename, delete, download) is off.
@@ -325,6 +328,7 @@ class PlaylistsViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 showSmartDialog = true,
+                editingSmartId = null,
                 smartName = "",
                 smartIcon = PlaylistIconDefaults.VALUE,
                 smartRules = listOf(SmartRule("genre", "contains", "")),
@@ -332,7 +336,25 @@ class PlaylistsViewModel @Inject constructor(
         }
     }
 
-    fun dismissSmartDialog() = _uiState.update { it.copy(showSmartDialog = false) }
+    /** Open the rule editor for an existing smart playlist (`smartRules` = its rules_json). */
+    fun showSmartEditDialog(playlist: Playlist) {
+        val parsed = playlist.smartRules
+            ?.let { raw -> runCatching { Json.decodeFromString<List<SmartRule>>(raw) }.getOrNull() }
+            ?.filter { it.value.isNotBlank() }
+            ?.ifEmpty { null }
+            ?: listOf(SmartRule("genre", "contains", ""))
+        _uiState.update {
+            it.copy(
+                showSmartDialog = true,
+                editingSmartId = playlist.id,
+                smartName = playlist.name,
+                smartIcon = playlist.icon?.takeIf { i -> i.isNotBlank() } ?: PlaylistIconDefaults.VALUE,
+                smartRules = parsed,
+            )
+        }
+    }
+
+    fun dismissSmartDialog() = _uiState.update { it.copy(showSmartDialog = false, editingSmartId = null) }
 
     fun onSmartNameChange(name: String) = _uiState.update { it.copy(smartName = name) }
 
@@ -356,20 +378,42 @@ class PlaylistsViewModel @Inject constructor(
         val state = _uiState.value
         val rules = state.smartRules.filter { it.value.isNotBlank() }
         if (state.smartName.isBlank() || rules.isEmpty()) return
+        val editingId = state.editingSmartId
         viewModelScope.launch {
             _uiState.update { it.copy(smartSaving = true) }
             val json = Json.encodeToString(rules)
-            repository.createSmartPlaylist(state.smartName.trim(), json).fold(
-                onSuccess = { created ->
-                    _uiState.update { it.copy(showSmartDialog = false, smartSaving = false) }
-                    // The smart-create endpoint takes no icon; set it via PATCH.
-                    val icon = state.smartIcon.ifBlank { PlaylistIconDefaults.VALUE }
-                    repository.updatePlaylist(created.id, null, icon)
+            val result: Result<Unit> = if (editingId != null) {
+                // Existing smart playlist: replace the rule set, then rename/re-icon via PATCH.
+                repository.updateSmartPlaylistRules(editingId.toLong(), json).fold(
+                    onSuccess = {
+                        val icon = state.smartIcon.ifBlank { PlaylistIconDefaults.VALUE }
+                        repository.updatePlaylist(editingId, state.smartName.trim(), icon)
+                    },
+                    onFailure = { Result.failure(it) },
+                )
+            } else {
+                repository.createSmartPlaylist(state.smartName.trim(), json).fold(
+                    onSuccess = { created ->
+                        // The smart-create endpoint takes no icon; set it via PATCH.
+                        val icon = state.smartIcon.ifBlank { PlaylistIconDefaults.VALUE }
+                        repository.updatePlaylist(created.id, null, icon)
+                        Result.success(Unit)
+                    },
+                    onFailure = { Result.failure(it) },
+                )
+            }
+            result.fold(
+                onSuccess = {
+                    _uiState.update { it.copy(showSmartDialog = false, smartSaving = false, editingSmartId = null) }
                     loadPlaylists()
                 },
                 onFailure = { e ->
                     _uiState.update { it.copy(smartSaving = false) }
-                    uiMessenger.show("Couldn't create smart playlist: ${e.friendlyMessage()}", OrcMood.Worried)
+                    uiMessenger.show(
+                        if (editingId != null) "Couldn't save rules: ${e.friendlyMessage()}"
+                        else "Couldn't create smart playlist: ${e.friendlyMessage()}",
+                        OrcMood.Worried,
+                    )
                 },
             )
         }

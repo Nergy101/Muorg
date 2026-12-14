@@ -379,7 +379,11 @@ fun PlaylistsScreen(
                 }
             },
             onTogglePin = if (online) ({ viewModel.togglePin(playlist.id) }) else null,
-            onEdit = if (online && !isFavorites) ({ viewModel.showEditDialog(playlist) }) else null,
+            onEdit = if (online && !isFavorites) ({
+                // Smart playlists edit their rules (and name/icon), not just the name.
+                if (playlist.smartRules != null) viewModel.showSmartEditDialog(playlist)
+                else viewModel.showEditDialog(playlist)
+            }) else null,
             onDownload = if (uiState.isServerMode) ({ viewModel.onDownloadClicked(playlist) }) else null,
             onDelete = if (online && !isFavorites) ({ pendingDelete = playlist }) else null,
         )

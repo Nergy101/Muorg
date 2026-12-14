@@ -9,6 +9,7 @@ import nl.muorg.android.data.api.schema.MuorgApi
 import nl.muorg.android.data.api.schema.PlaylistPinsBody
 import nl.muorg.android.data.api.schema.ReorderBody
 import nl.muorg.android.data.api.schema.SmartCreateBody
+import nl.muorg.android.data.api.schema.SmartRulesBody
 import nl.muorg.android.data.api.schema.TrackIdsBody
 import nl.muorg.android.data.api.schema.UpdateBody
 import nl.muorg.android.data.api.toDomain
@@ -108,6 +109,12 @@ class PlaylistRepository(
         api.createSmartPlaylist(SmartCreateBody(name = name, rulesJson = rulesJson))
             .bodyOrThrow("POST /api/playlists/smart").toDomain()
     }
+
+    /** Replace a smart playlist's rule set (`PATCH /api/playlists/smart/{id}/rules`). */
+    suspend fun updateSmartPlaylistRules(id: Long, rulesJson: String): Result<Unit> = runCatching {
+        api.updateSmartPlaylistRules(id, SmartRulesBody(rulesJson = rulesJson))
+            .bodyOrThrow("PATCH /api/playlists/smart/$id/rules")
+    }.map { }
 
     /** The raw smart endpoint. Callers usually want [getTracksFor] instead. */
     suspend fun getSmartTracks(id: Int): Result<List<Int>> = runCatching {
