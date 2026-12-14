@@ -71,6 +71,24 @@
         subtitle="Theme, accent color and card layout"
         icon="color-swatch"
       >
+      <div :class="ROW">
+        <div class="min-w-0 flex-1">
+          <p class="text-body-lg text-on-surface">X-mas styling</p>
+          <p class="text-body-sm text-on-surface-variant">
+            Snowfall, corner tree and nav lights
+          </p>
+        </div>
+        <button
+          type="button"
+          :class="switchClass(settings.xmasEnabled)"
+          role="switch"
+          aria-label="X-mas styling"
+          :aria-checked="settings.xmasEnabled"
+          @click="settings.setXmasEnabled(!settings.xmasEnabled)"
+        >
+          <span :class="knobClass(settings.xmasEnabled)" />
+        </button>
+      </div>
       <p :class="SUBHEAD">Theme</p>
       <div class="px-4 py-2">
         <p class="pb-2 text-body-lg text-on-surface">Mode</p>

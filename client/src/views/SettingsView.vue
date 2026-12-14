@@ -27,7 +27,7 @@ import packageJson from "../../package.json";
 
 const settings = useSettingsStore();
 const store = useCatalogStore();
-const { accentColor, cardStyle, artCorners, mixCardsFollowLayout, searchResultsFollowLayout } = storeToRefs(settings);
+const { accentColor, cardStyle, artCorners, mixCardsFollowLayout, searchResultsFollowLayout, xmasEnabled } = storeToRefs(settings);
 
 const ACCENTS: { id: AccentColor; color: string; label: string }[] = [
   { id: "dynamic", color: "conic-gradient(#5b7c32, #7d63b8, #b97a2a, #b84a4a, #3d8f85, #4a7fc1, #5b7c32)", label: "Dynamic (album art)" },
@@ -286,6 +286,15 @@ async function purgeDeleted() {
           <div v-if="openSections[s.id]" class="border-t border-outline/15 px-4 py-4">
             <GeneralPanel v-if="s.id === 'info'" />
             <template v-else-if="s.id === 'appearance'">
+              <label class="mb-4 flex cursor-pointer items-center gap-2 text-sm text-on-surface">
+                <input
+                  type="checkbox"
+                  class="rounded border-outline"
+                  :checked="xmasEnabled"
+                  @change="settings.setXmasEnabled(($event.target as HTMLInputElement).checked)"
+                />
+                X-mas styling (snowfall, tree and nav lights)
+              </label>
               <h3 class="mb-2 text-[13px] font-bold uppercase tracking-wider text-on-surface-variant">Theme</h3>
               <div class="mb-1 flex flex-wrap gap-2">
                 <button

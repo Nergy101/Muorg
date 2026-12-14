@@ -1,10 +1,52 @@
-/* Holiday layer: slow snowfall, corner tree + gifts, santa hat, nav lights
-   and the floating hide/show switch. All festive styling is gated on the
-   "xmas" class on <html>; this script only toggles that class and runs the
-   animations. The hide choice persists in localStorage. */
+/* Holiday layer: slow snowfall, corner tree + gifts and nav lights. All
+   festive styling is gated on the "xmas" class on <html>; this module only
+   toggles that class and runs the animations. The on/off choice lives in the
+   "X-mas styling" toggle at the top of Appearance settings and persists in
+   localStorage under "muorg-xmas". When the user has never toggled it, the
+   default is the festive window (10 December - 10 January), honouring the
+   legacy "xmas-hidden" flag from the old floating button. */
+
+export const XMAS_STORAGE_KEY = "muorg-xmas";
+export const XMAS_CHANGE_EVENT = "muorg:xmas-changed";
+const LEGACY_HIDDEN_KEY = "xmas-hidden";
+
+/** Festive window: 10 December up to and including 10 January, every year. */
+function inSeason(): boolean {
+  const now = new Date();
+  const month = now.getMonth(); // 0 = January, 11 = December
+  const day = now.getDate();
+  if (month === 11) return day >= 10;
+  if (month === 0) return day <= 10;
+  return false;
+}
+
+/** Effective on/off: an explicit Appearance toggle wins; otherwise the seasonal default. */
+export function isXmasEnabled(): boolean {
+  try {
+    const v = localStorage.getItem(XMAS_STORAGE_KEY);
+    if (v === "1") return true;
+    if (v === "0") return false;
+    if (localStorage.getItem(LEGACY_HIDDEN_KEY) === "1") return false;
+  } catch {
+    /* storage unavailable: fall through to the seasonal default */
+  }
+  return inSeason();
+}
+
+/** Persist a new toggle value and broadcast it (same tab via custom event, other tabs via storage). */
+export function setXmasEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(XMAS_STORAGE_KEY, enabled ? "1" : "0");
+  } catch {
+    /* private mode: session-only toggle */
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(XMAS_CHANGE_EVENT));
+  }
+}
+
 (function () {
   "use strict";
-  const KEY = "xmas-hidden";
   const root = document.documentElement;
   interface Flake {
     x: number;
@@ -14,51 +56,20 @@
     drift: number;
     alpha: number;
   }
-  let btn: HTMLButtonElement;
-  let canvas: HTMLCanvasElement;
-  let ctx: CanvasRenderingContext2D;
+  let canvas: HTMLCanvasElement | null = null;
+  let ctx: CanvasRenderingContext2D | null = null;
+  let decor: HTMLDivElement | null = null;
   let flakes: Flake[] = [];
   let raf = 0;
   let running = false;
 
-  // Festive window: 10 December up to and including 10 January, every year.
-  function inSeason() {
-    const now = new Date();
-    const month = now.getMonth(); // 0 = January, 11 = December
-    const day = now.getDate();
-    if (month === 11) return day >= 10;
-    if (month === 0) return day <= 10;
-    return false;
-  }
-
-  function isHidden() {
-    try {
-      return localStorage.getItem(KEY) === "1";
-    } catch {
-      return false;
-    }
-  }
-
-  function prefersReduced() {
+  function prefersReduced(): boolean {
     return typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
-  function apply() {
-    const off = !inSeason() || isHidden();
-    root.classList.toggle("xmas", !off);
-    if (btn) {
-      btn.textContent = off ? "Show x-mas styling" : "Hide x-mas styling";
-      btn.setAttribute("aria-pressed", off ? "true" : "false");
-    }
-    if (off) {
-      stopSnow();
-    } else {
-      startSnow();
-    }
-  }
-
-  function makeFlakes() {
+  function makeFlakes(): void {
+    if (!canvas) return;
     const count = Math.min(120, Math.max(40, Math.round(window.innerWidth / 12)));
     flakes = [];
     for (let i = 0; i < count; i++) {
@@ -73,14 +84,14 @@
     }
   }
 
-  function resize() {
+  function resize(): void {
     if (!canvas) return;
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
     makeFlakes();
   }
 
-  function tick() {
+  function tick(): void {
     if (!running || !ctx || !canvas) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = "#ffffff";
@@ -104,22 +115,22 @@
     raf = requestAnimationFrame(tick);
   }
 
-  function startSnow() {
+  function startSnow(): void {
     if (running || prefersReduced() || !canvas || !ctx) return;
     running = true;
     raf = requestAnimationFrame(tick);
   }
 
-  function stopSnow() {
+  function stopSnow(): void {
     running = false;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
     if (ctx && canvas) ctx.clearRect(0, 0, canvas.width, canvas.height);
   }
 
-  function makeDecor() {
-    const decor = document.createElement("div");
-    decor.className = "xmas-decor";
+  function makeDecor(): HTMLDivElement {
+    const el = document.createElement("div");
+    el.className = "xmas-decor";
     const tree = document.createElement("div");
     tree.className = "xmas-tree";
     ["l3", "l2", "l1", "trunk", "star"].forEach(function (cls) {
@@ -137,47 +148,62 @@
       bulb.style.animationDelay = (Math.random() * 1.4).toFixed(2) + "s";
       tree.appendChild(bulb);
     }
-    decor.appendChild(tree);
+    el.appendChild(tree);
     ["g1", "g2"].forEach(function (cls) {
       const gift = document.createElement("div");
       gift.className = "xmas-gift " + cls;
-      decor.appendChild(gift);
+      el.appendChild(gift);
     });
-    return decor;
+    return el;
   }
 
-  function init() {
-    if (!inSeason()) return; // outside Dec 10 - Jan 10: no styling, no button
+  /** Build the snow canvas + corner decor once, when enabling. */
+  function ensureDom(): void {
+    if (canvas && decor) return;
     canvas = document.createElement("canvas");
     canvas.className = "xmas-snow";
     canvas.setAttribute("aria-hidden", "true");
     document.body.appendChild(canvas);
-    ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+    ctx = canvas.getContext("2d");
     resize();
+    decor = makeDecor();
+    document.body.appendChild(decor);
+  }
+
+  function removeDom(): void {
+    stopSnow();
+    canvas?.remove();
+    decor?.remove();
+    canvas = null;
+    ctx = null;
+    decor = null;
+  }
+
+  function apply(): void {
+    const on = isXmasEnabled();
+    root.classList.toggle("xmas", on);
+    if (on) {
+      ensureDom();
+      startSnow();
+    } else {
+      removeDom();
+    }
+  }
+
+  function init(): void {
     window.addEventListener("resize", resize);
-
-    document.body.appendChild(makeDecor());
-
-    btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "xmas-toggle";
-    btn.addEventListener("click", function () {
-      const off = !isHidden();
-      try {
-        localStorage.setItem(KEY, off ? "1" : "0");
-      } catch { /* private mode: session-only toggle */ }
-      apply();
+    window.addEventListener(XMAS_CHANGE_EVENT, apply);
+    // Cross-tab: another window (e.g. the web client) changed the toggle.
+    window.addEventListener("storage", function (e) {
+      if (e.key === XMAS_STORAGE_KEY || e.key === LEGACY_HIDDEN_KEY) apply();
     });
-    document.body.appendChild(btn);
-
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) {
         stopSnow();
-      } else if (!isHidden()) {
+      } else if (isXmasEnabled()) {
         startSnow();
       }
     });
-
     apply();
   }
 
