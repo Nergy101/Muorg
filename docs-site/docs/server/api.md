@@ -14,6 +14,16 @@ Authorization: Bearer <your-api-key>
 
 Base URL: `http://<host>:<port>` (default port `7700`).
 
+## Live API docs (reference instance)
+
+A public reference server is running at [`https://muorg-server.nergy.space`](https://muorg-server.nergy.space) — for reference only, since its API requires an API key. Its interactive docs and spec are open, though:
+
+- [Swagger UI](https://muorg-server.nergy.space/api/docs/) — interactive endpoint explorer
+- [Scalar](https://muorg-server.nergy.space/api/scalar) — alternative modern API docs UI
+- [openapi.json](https://muorg-server.nergy.space/api/openapi.json) — the raw OpenAPI spec this server actually serves
+
+To actually call the API, run your own [muorg-server](/docs/server/) — see [Quick Start](/docs/quick-start).
+
 ## Public endpoints
 
 | Method | Path | Description |

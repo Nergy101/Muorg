@@ -40,6 +40,10 @@ Pick the path that matches what you want:
 
    Then edit `docker-compose.yml` so the `/path/to/your/music` volume points at your actual music folder.
 
+:::tip
+Besides local folders you can also connect to S3 storage. See [Library remotes — cloud storage (S3-compatible)](https://docs.muorg.nergy.space/docs/server/configuration#libraryremotes--cloud-storage-s3-compatible).
+:::
+
 4. **Start it:**
 
    ```bash
@@ -82,10 +86,6 @@ The Android app can also run fully offline: pick **Local Library** on the welcom
 3. **Browse** — Home for recommendations and mixes, or the Library as album cards, artist cards or track rows.
 
 4. **Clean up** — open a track and use the metadata editor. Turn on *backup before write* in Settings and every tag write keeps a copy of the original first, so mistakes are recoverable.
-
-:::tip Android without a server
-The Android app can also run fully offline: pick **Local Library** on the welcome screen and point it at folders on the device. See [Android App](/docs/android/).
-:::
 
 ---
 

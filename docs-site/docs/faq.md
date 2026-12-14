@@ -100,6 +100,43 @@ update automatically as your library changes. The rules editor lives in the
 web app (⚡ button) and desktop app. For the full reference — fields,
 operators, and how rules combine — see the [smart playlist reference](/docs/web-client/smart-playlists).
 
+## Can I switch between a local library and a server later?
+
+Yes, on both apps that support both modes. The desktop app switches in **Settings → Server**; the Android app in **Settings → Music source**. Switching does not delete anything — your local files stay on disk and server-side data (playlists, ratings, play counts) stay on the server.
+
+## Which clients can share one library?
+
+All of them. Point the desktop app, the web app and the Android app at the same muorg-server and they all see the same library, playlists, ratings and play counts. Each user can keep their listening stats separated with their own profile.
+
+## Can other devices use the desktop app's local library?
+
+No. The server the desktop app bundles binds to `127.0.0.1`, so it is reachable only from that machine. To share a library across devices, run a standalone [muorg-server](/docs/server/) and point every client at it.
+
+## Can the server read from cloud storage instead of local folders?
+
+Yes — besides local folders, the server supports S3-compatible cloud storage as a library remote. See [Library remotes — cloud storage (S3-compatible)](/docs/server/configuration#libraryremotes--cloud-storage-s3-compatible).
+
+## What audio formats are supported?
+
+**MP3**, **FLAC** and **WAV**. The scanner picks these up recursively when you add a folder.
+
+## Can I run the server without Docker?
+
+Yes. The server is a single binary: `cargo build --release --bin muorg-server`, then run it with `./muorg-server --config muorg-server.toml` (it looks for `muorg-server.toml` in the working directory by default). See [Running without Docker](/docs/server/#running-without-docker).
+
+## How do I update each component?
+
+- **Desktop app** — built-in updater; it notifies you when a new `desktop-v*` release is out.
+- **Server + web app** — pull the matching new tag (`ghcr.io/nergy101/muorg-server:<version>` + `ghcr.io/nergy101/muorg-web:<version>`) or `latest` for both, then `docker compose up -d`.
+- **Android app** — download the new APK from the `android-v*` release and install over the existing app.
+
+Details and exact asset names are on the [Install & Update](/docs/installation) page.
+
+## Which clients have Chromecast and a sleep timer?
+
+- **Chromecast** — Android app and desktop app cast directly; the web app casts through the server's cast API, so it works from any browser.
+- **Sleep timer** — Android app and web app (presets from 5 to 90 minutes).
+
 ## More help
 
 - [GitHub Issues](https://github.com/Nergy101/Muorg/issues) — report bugs and ask questions
