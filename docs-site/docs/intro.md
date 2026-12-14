@@ -14,13 +14,13 @@ Everything is self-hosted. There is no Muorg account, no cloud service, and noth
 | **Local** | Music lives on the machine you are using. The desktop app manages it directly; the Android app can do the same with on-device folders. | One machine, one library, no networking. |
 | **Self-hosted** | You run **muorg-server** on a NAS, mini PC or VPS. Desktop, web and Android all stream from the same library. | Multiple devices, listening away from home. |
 
-You are not locked into either: the desktop app can switch between its own local library and a remote server at any time.
+You are not locked into either: the desktop and Android apps can each switch between their own local library and a remote server at any time.
 
 ## Components
 
 | Component | Stack | Needs a server? | Docs |
 | ----------- | ------- | ----------------- | ------ |
-| **Desktop app** | Tauri 2 + Vue 3 (macOS, Windows, Linux) | No — it bundles its own | [Desktop App](/docs/desktop/) |
+| **Desktop app** | Tauri 2 + Vue 3 (macOS, Windows, Linux) | No — it bundles its own locally, or use a remote server | [Desktop App](/docs/desktop/) |
 | **Web app** | Vue 3 + Vite, installable PWA | Yes | [Web App](/docs/web-client/) |
 | **Android app** | Kotlin + Jetpack Compose | No — server *or* on-device folders | [Android App](/docs/android/) |
 | **Server** | Rust + Axum + SQLite | — | [Server](/docs/server/) |
@@ -31,8 +31,9 @@ You are not locked into either: the desktop app can switch between its own local
 - **Clean up** — a metadata editor with bulk editing, embedded cover art, filename-pattern extraction and MusicBrainz auto-tagging. Every write can back up the original file first.
 - **Play** — a full player with queue, shuffle, repeat, ratings and favourites; a sleep timer on mobile and web; Chromecast from Android and from the desktop app.
 - **Share one library** — point every client at the same muorg-server and playlists, ratings and play counts follow you around.
+  - **A profile for everyone** — keep your listening stats separated from others using your own profile.
 
-Supported audio formats are **MP3** and **FLAC**.
+Supported audio formats are **MP3**, **FLAC** and **WAV**.
 
 ## Where to go next
 
