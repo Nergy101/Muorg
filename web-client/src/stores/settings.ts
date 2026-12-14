@@ -1,7 +1,7 @@
 import { defineStore } from "pinia";
 import { computed, ref, watchEffect } from "vue";
 import { loadPref, savePref } from "./prefs";
-import { isXmasEnabled, setXmasEnabled as applyXmasEnabled } from "../xmas";
+import { getXmasMode, setXmasMode as applyXmasMode, type XmasMode } from "../xmas";
 import { DEFAULT_MISSING_METADATA_FIELDS, MISSING_METADATA_FIELDS } from "@shared/reports";
 import type { MissingMetadataField } from "@shared/reports";
 import type {
@@ -84,9 +84,9 @@ function sanitizeSearchHistory(raw: unknown[]): SearchHistoryEntry[] {
 export const useSettingsStore = defineStore("settings", () => {
   const theme = ref<ThemeMode>(loadPref("muorg-web-theme", "dark"));
   const trueBlack = ref(loadPref("muorg-web-true-black", false));
-  /** X-mas styling (snowfall, tree, nav lights). Persisted by xmas.ts itself;
-   *  unset means the seasonal default (Dec 10 - Jan 10). */
-  const xmasEnabled = ref(isXmasEnabled());
+  /** X-mas styling (snowfall, tree, nav lights): "auto" = festive window
+   *  (Dec 10 - Jan 10), "on"/"off" = forced. Persisted by xmas.ts itself. */
+  const xmasMode = ref<XmasMode>(getXmasMode());
   const continuousPlayback = ref(loadPref("muorg-web-continuous", true));
   const sortMode = ref<SortMode>(loadPref("muorg-web-sort", "album"));
   const sortAscending = ref(loadPref("muorg-web-sort-asc", true));
@@ -226,9 +226,9 @@ export const useSettingsStore = defineStore("settings", () => {
     savePref("muorg-web-true-black", v);
   }
 
-  function setXmasEnabled(v: boolean): void {
-    xmasEnabled.value = v;
-    applyXmasEnabled(v);
+  function setXmasMode(m: XmasMode): void {
+    xmasMode.value = m;
+    applyXmasMode(m);
   }
 
   function setContinuousPlayback(v: boolean): void {
@@ -460,8 +460,8 @@ export const useSettingsStore = defineStore("settings", () => {
   return {
     theme,
     trueBlack,
-    xmasEnabled,
-    setXmasEnabled,
+    xmasMode,
+    setXmasMode,
     continuousPlayback,
     sortMode,
     sortAscending,

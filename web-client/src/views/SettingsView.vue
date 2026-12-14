@@ -71,23 +71,16 @@
         subtitle="Theme, accent color and card layout"
         icon="color-swatch"
       >
-      <div :class="ROW">
-        <div class="min-w-0 flex-1">
-          <p class="text-body-lg text-on-surface">X-mas styling</p>
-          <p class="text-body-sm text-on-surface-variant">
-            Snowfall, corner tree and nav lights
-          </p>
-        </div>
-        <button
-          type="button"
-          :class="switchClass(settings.xmasEnabled)"
-          role="switch"
-          aria-label="X-mas styling"
-          :aria-checked="settings.xmasEnabled"
-          @click="settings.setXmasEnabled(!settings.xmasEnabled)"
-        >
-          <span :class="knobClass(settings.xmasEnabled)" />
-        </button>
+      <div class="px-4 py-2">
+        <p class="pb-2 text-body-lg text-on-surface">X-mas styling</p>
+        <SegmentedControl
+          :model-value="settings.xmasMode"
+          :options="XMAS_OPTIONS"
+          @update:model-value="settings.setXmasMode($event as XmasMode)"
+        />
+        <p class="pt-2 text-body-sm text-on-surface-variant">
+          Snowfall, corner tree and nav lights — Auto shows them Dec 10 – Jan 10
+        </p>
       </div>
       <p :class="SUBHEAD">Theme</p>
       <div class="px-4 py-2">
@@ -666,6 +659,7 @@ import { logout } from "../logout";
 import { useLibraryStore } from "../stores/library";
 import { usePlaylistStore } from "../stores/playlists";
 import { useSettingsStore } from "../stores/settings";
+import type { XmasMode } from "../xmas";
 import { useLibraryTableStore } from "../stores/libraryTable";
 import { useOfflineStore } from "../stores/offline";
 import { useInstallPrompt } from "../composables/useInstallPrompt";
@@ -703,6 +697,11 @@ const THEME_OPTIONS = [
   { value: "dark", label: "Dark" },
   { value: "light", label: "Light" },
   { value: "system", label: "Auto" },
+];
+const XMAS_OPTIONS: { value: XmasMode; label: string }[] = [
+  { value: "auto", label: "Auto" },
+  { value: "on", label: "Always on" },
+  { value: "off", label: "Off" },
 ];
 /** Swatch colors mirror the accent palettes in style.css. */
 const ACCENT_OPTIONS: { value: AccentColor; label: string; color?: string }[] = [

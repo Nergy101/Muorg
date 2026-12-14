@@ -4,7 +4,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { getBackendMode, setBackendMode as writeBackendMode } from "../api/client";
 import type { SearchHistoryEntry } from "../types";
 import { isLinux } from "../utils/platform";
-import { isXmasEnabled, setXmasEnabled as applyXmasEnabled } from "../xmas";
+import { getXmasMode, setXmasMode as applyXmasMode, type XmasMode } from "../xmas";
 
 export type ThemeId = "dark" | "light" | "doom" | "orkish" | "auto";
 
@@ -382,9 +382,9 @@ export const useSettingsStore = defineStore("settings", {
     mixCardsFollowLayout: true,
     searchResultsFollowLayout: false,
     artCorners: "rounded" as ArtCorners,
-    /** X-mas styling (snowfall, tree, nav lights). Persisted by xmas.ts in
-     *  localStorage; unset means the seasonal default (Dec 10 - Jan 10). */
-    xmasEnabled: isXmasEnabled(),
+    /** X-mas styling (snowfall, tree, nav lights): "auto" = festive window
+     *  (Dec 10 - Jan 10), "on"/"off" = forced. Persisted by xmas.ts in localStorage. */
+    xmasMode: getXmasMode() as XmasMode,
     /** Search history: completed queries + clicked artist/album results. */
     searchHistory: loadSearchHistory(),
     /** Track ids of clicked search results, most recent last. */
@@ -901,9 +901,9 @@ export const useSettingsStore = defineStore("settings", {
       applyArtCorners(value);
       this.saveToFile();
     },
-    setXmasEnabled(value: boolean) {
-      this.xmasEnabled = value;
-      applyXmasEnabled(value);
+    setXmasMode(value: XmasMode) {
+      this.xmasMode = value;
+      applyXmasMode(value);
     },
     setAlbumGridSortBy(value: AlbumGridSortBy) {
       this.albumGridSortBy = coerceAlbumGridSortBy(value);

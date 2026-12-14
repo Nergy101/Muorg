@@ -1,14 +1,17 @@
 /* Holiday layer: slow snowfall, corner tree + gifts and nav lights. All
    festive styling is gated on the "xmas" class on <html>; this module only
-   toggles that class and runs the animations. The on/off choice lives in the
-   "X-mas styling" toggle at the top of Appearance settings and persists in
-   localStorage under "muorg-xmas". When the user has never toggled it, the
-   default is the festive window (10 December - 10 January), honouring the
-   legacy "xmas-hidden" flag from the old floating button. */
+   toggles that class and runs the animations. The choice lives in the
+   "X-mas styling" control at the top of Appearance settings and persists in
+   localStorage under "muorg-xmas" as "auto" | "on" | "off". "auto" (the
+   default) shows the styling during the festive window (10 December -
+   10 January); "on"/"off" force it either way and are remembered. The legacy
+   "xmas-hidden" flag from the old floating button maps to "off". */
 
 export const XMAS_STORAGE_KEY = "muorg-xmas";
 export const XMAS_CHANGE_EVENT = "muorg:xmas-changed";
 const LEGACY_HIDDEN_KEY = "xmas-hidden";
+
+export type XmasMode = "auto" | "on" | "off";
 
 /** Festive window: 10 December up to and including 10 January, every year. */
 function inSeason(): boolean {
@@ -20,25 +23,38 @@ function inSeason(): boolean {
   return false;
 }
 
-/** Effective on/off: an explicit Appearance toggle wins; otherwise the seasonal default. */
-export function isXmasEnabled(): boolean {
+/** The persisted mode; "auto" when never chosen (legacy boolean flags migrate). */
+export function getXmasMode(): XmasMode {
   try {
     const v = localStorage.getItem(XMAS_STORAGE_KEY);
-    if (v === "1") return true;
-    if (v === "0") return false;
+    if (v === "on" || v === "off" || v === "auto") return v;
+    if (v === "1") return "on";
+    if (v === "0") return "off";
+  } catch {
+    /* storage unavailable */
+  }
+  return "auto";
+}
+
+/** Effective on/off: "on"/"off" win; "auto" means the festive window (unless the legacy hide flag is set). */
+export function isXmasEnabled(): boolean {
+  const mode = getXmasMode();
+  if (mode === "on") return true;
+  if (mode === "off") return false;
+  try {
     if (localStorage.getItem(LEGACY_HIDDEN_KEY) === "1") return false;
   } catch {
-    /* storage unavailable: fall through to the seasonal default */
+    /* storage unavailable */
   }
   return inSeason();
 }
 
-/** Persist a new toggle value and broadcast it (same tab via custom event, other tabs via storage). */
-export function setXmasEnabled(enabled: boolean): void {
+/** Persist a new mode and broadcast it (same tab via custom event, other tabs via storage). */
+export function setXmasMode(mode: XmasMode): void {
   try {
-    localStorage.setItem(XMAS_STORAGE_KEY, enabled ? "1" : "0");
+    localStorage.setItem(XMAS_STORAGE_KEY, mode);
   } catch {
-    /* private mode: session-only toggle */
+    /* private mode: session-only choice */
   }
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent(XMAS_CHANGE_EVENT));
