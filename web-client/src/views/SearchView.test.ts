@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     addSearchResult: vi.fn(),
     clearSearchHistory: vi.fn(),
     clearSearchResults: vi.fn(),
+    albumCardCaption: "overlay" as const,
   },
   lib: {
     tracks: [] as CatalogTrack[],
