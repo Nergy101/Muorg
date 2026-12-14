@@ -230,18 +230,17 @@ const dayTotals = computed(() => {
 });
 const DAY_W = 600, DAY_H = 170, DAY_PAD_L = 34, DAY_PAD_R = 8, DAY_PAD_T = 8, DAY_PAD_B = 20;
 const dayMax = computed(() => Math.max(1, ...dayTotals.value.map((d) => d.secs)));
+const dayPointX = (i: number) =>
+  DAY_PAD_L + (dayTotals.value.length > 1 ? i * ((DAY_W - DAY_PAD_L - DAY_PAD_R) / (dayTotals.value.length - 1)) : 0);
+const dayPointY = (secs: number) =>
+  DAY_PAD_T + (1 - secs / dayMax.value) * (DAY_H - DAY_PAD_T - DAY_PAD_B);
 const dayPoints = computed(() => {
   const rows = dayTotals.value;
   if (!rows.length) return "";
-  const step = rows.length > 1 ? (DAY_W - DAY_PAD_L - DAY_PAD_R) / (rows.length - 1) : 0;
-  return rows
-    .map((r, i) => {
-      const x = DAY_PAD_L + i * step;
-      const y = DAY_PAD_T + (1 - r.secs / dayMax.value) * (DAY_H - DAY_PAD_T - DAY_PAD_B);
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
+  return rows.map((r, i) => `${dayPointX(i).toFixed(1)},${dayPointY(r.secs).toFixed(1)}`).join(" ");
 });
+/** Index of the hovered data point (drives the point highlight + label). */
+const hoveredDayPoint = ref<number | null>(null);
 const dayYTicks = computed(() => {
   const maxH = dayMax.value / 3600;
   return [0, 0.5, 1].map((f) => Math.round(maxH * f * 10) / 10);
@@ -305,23 +304,37 @@ onMounted(async () => {
 });
 
 const CUM_W = 600, CUM_H = 210, CUM_PAD_L = 40, CUM_PAD_R = 8, CUM_PAD_T = 8, CUM_PAD_B = 20;
-const cumPoints = computed(() => {
+const cumRows = computed(() => {
   const evs = [...allTimeEvents.value].sort((a, b) => a.played_at - b.played_at);
-  if (!evs.length) return "";
+  if (!evs.length) return [] as { x: number; y: number; label: string }[];
   const t0 = evs[0].played_at, t1 = evs[evs.length - 1].played_at;
   const span = Math.max(1, t1 - t0);
   let total = 0;
   const maxTotal = evs.reduce((s, e) => s + e.listening_secs, 0);
   const plotW = CUM_W - CUM_PAD_L - CUM_PAD_R, plotH = CUM_H - CUM_PAD_T - CUM_PAD_B;
-  return evs
-    .map((e) => {
-      total += e.listening_secs;
-      const x = CUM_PAD_L + ((e.played_at - t0) / span) * plotW;
-      const y = CUM_PAD_T + (1 - total / Math.max(1, maxTotal)) * plotH;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
+  return evs.map((e) => {
+    total += e.listening_secs;
+    const x = CUM_PAD_L + ((e.played_at - t0) / span) * plotW;
+    const y = CUM_PAD_T + (1 - total / Math.max(1, maxTotal)) * plotH;
+    return {
+      x,
+      y,
+      label: `${new Date(e.played_at * 1000).toLocaleDateString()}: ${Math.round(total / 3600)}h`,
+    };
+  });
 });
+const cumPoints = computed(() => cumRows.value.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" "));
+/** Dots are sampled down so a huge play history doesn't create thousands of DOM nodes. */
+const cumDots = computed(() => {
+  const rows = cumRows.value;
+  if (rows.length <= 120) return rows.map((p, i) => ({ ...p, i }));
+  const step = rows.length / 120;
+  const out: { x: number; y: number; label: string; i: number }[] = [];
+  for (let k = 0; k < 120; k++) out.push({ ...rows[Math.floor(k * step)], i: Math.floor(k * step) });
+  return out;
+});
+/** Index of the hovered data point (drives the point highlight + label). */
+const hoveredCumPoint = ref<number | null>(null);
 const cumTotalHours = computed(() =>
   Math.round(allTimeEvents.value.reduce((s, e) => s + e.listening_secs, 0) / 3600),
 );
@@ -556,15 +569,24 @@ v-for="card in [
             <circle
               v-for="(r, i) in dayTotals"
               :key="r.key"
-              :cx="DAY_PAD_L + (dayTotals.length > 1 ? i * ((DAY_W - DAY_PAD_L - DAY_PAD_R) / (dayTotals.length - 1)) : 0)"
-              :cy="DAY_PAD_T + (1 - r.secs / dayMax) * (DAY_H - DAY_PAD_T - DAY_PAD_B)"
-              r="2.5"
-              fill="var(--surface)"
+              :cx="dayPointX(i)" :cy="dayPointY(r.secs)"
+              :r="hoveredDayPoint === i ? 5 : 2.5"
+              :fill="hoveredDayPoint === i ? 'var(--primary)' : 'var(--surface)'"
               stroke="var(--primary)"
               stroke-width="1.5"
               vector-effect="non-scaling-stroke"
-              :title="`${fmtDay(r.key)}: ${fmtDuration(r.secs)}`"
+              class="cursor-pointer"
+              @mouseenter="hoveredDayPoint = i"
+              @mouseleave="hoveredDayPoint = null"
             />
+            <text
+              v-if="hoveredDayPoint !== null && dayTotals[hoveredDayPoint]"
+              :x="dayPointX(hoveredDayPoint)"
+              :y="dayPointY(dayTotals[hoveredDayPoint].secs) - 8"
+              text-anchor="middle"
+              class="fill-on-surface"
+              style="font-size: 10px; font-weight: 600"
+            >{{ fmtDay(dayTotals[hoveredDayPoint].key) }}: {{ fmtDuration(dayTotals[hoveredDayPoint].secs) }}</text>
             <text
               v-for="k in dayXTicks"
               :key="k"
@@ -831,6 +853,27 @@ v-for="card in [
               style="font-size: 9px"
             >{{ v }}h</text>
             <polyline :points="cumPoints" fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+            <circle
+              v-for="p in cumDots"
+              :key="p.i"
+              :cx="p.x" :cy="p.y"
+              :r="hoveredCumPoint === p.i ? 5 : 2.5"
+              :fill="hoveredCumPoint === p.i ? 'var(--primary)' : 'var(--surface)'"
+              stroke="var(--primary)"
+              stroke-width="1.5"
+              vector-effect="non-scaling-stroke"
+              class="cursor-pointer"
+              @mouseenter="hoveredCumPoint = p.i"
+              @mouseleave="hoveredCumPoint = null"
+            />
+            <text
+              v-if="hoveredCumPoint !== null && cumRows[hoveredCumPoint]"
+              :x="cumRows[hoveredCumPoint].x"
+              :y="cumRows[hoveredCumPoint].y - 8"
+              text-anchor="middle"
+              class="fill-on-surface"
+              style="font-size: 10px; font-weight: 600"
+            >{{ cumRows[hoveredCumPoint].label }}</text>
             <text
               v-for="y in cumXTicks"
               :key="y"
