@@ -7,9 +7,9 @@ edition = "2021"
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-lofty = "0.25"
+lofty = "0.26"
 id3 = "1.16"
-walkdir = "2"
+walkdir = "3"
 base64 = "0.23"
 sha2 = "0.11"
 uuid = { version = "1", features = ["v4"] }
