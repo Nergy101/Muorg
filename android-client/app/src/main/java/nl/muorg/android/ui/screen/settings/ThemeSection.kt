@@ -59,22 +59,31 @@ fun ThemeSection(
         }
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
         ) {
             listOf(
-                "auto" to "Auto (Dec 10 – Jan 10)",
+                "auto" to "Auto",
                 "on" to "Always on",
                 "off" to "Off",
             ).forEach { (id, label) ->
                 FilterChip(
                     selected = uiState.xmasMode == id,
                     onClick = { viewModel.setXmasMode(id) },
-                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                    label = {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
         Text(
-            text = "Snowfall over the app. Auto shows it during the festive window; Always on / Off are remembered.",
+            text = "Snowfall over the app. Auto shows it Dec 10 – Jan 10; Always on / Off are remembered.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 6.dp),

@@ -58,7 +58,9 @@ fun XmasSnowOverlay() {
                 x = Random.nextFloat(),
                 y = Random.nextFloat(),
                 r = 0.8f + Random.nextFloat() * 2.2f,
-                speed = 0.02f + Random.nextFloat() * 0.06f,
+                // Fraction of the screen height a flake covers per 16s cycle:
+                // ~4–8%/s, matching the desktop client's snowfall pace.
+                speed = 0.6f + Random.nextFloat() * 0.7f,
                 drift = Random.nextFloat() * 6.28f,
                 alpha = 0.35f + Random.nextFloat() * 0.55f,
             )
