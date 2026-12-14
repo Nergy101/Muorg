@@ -68,6 +68,7 @@ data class SettingsUiState(
     val showSwitchConfirmDialog: Boolean = false,
     val pendingSourceMode: SourceMode? = null,
     val useTrueBlack: Boolean = false,
+    val xmasMode: String = "auto",
     val playerBarTapOpensPlayer: Boolean = true,
     val materialYou: Boolean = false,
     val materialYouOverride: Boolean = false,
@@ -146,6 +147,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             preferences.useTrueBlack.collect { enabled ->
                 _uiState.update { it.copy(useTrueBlack = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            preferences.xmasMode.collect { mode ->
+                _uiState.update { it.copy(xmasMode = mode) }
             }
         }
         viewModelScope.launch {
@@ -342,6 +348,11 @@ class SettingsViewModel @Inject constructor(
     fun setUseTrueBlack(enabled: Boolean) {
         _uiState.update { it.copy(useTrueBlack = enabled) }
         viewModelScope.launch { preferences.setUseTrueBlack(enabled) }
+    }
+
+    fun setXmasMode(mode: String) {
+        _uiState.update { it.copy(xmasMode = mode) }
+        viewModelScope.launch { preferences.setXmasMode(mode) }
     }
 
     fun setMaterialYou(enabled: Boolean) {

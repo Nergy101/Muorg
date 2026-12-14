@@ -72,6 +72,8 @@ import nl.muorg.android.ui.component.LibraryChromeHost
 import nl.muorg.android.ui.component.LocalBottomInset
 import nl.muorg.android.ui.component.LocalIslandAccent
 import nl.muorg.android.ui.component.MuorgSnackbar
+import nl.muorg.android.ui.easteregg.XmasSnowOverlay
+import nl.muorg.android.ui.easteregg.xmasEnabled
 import nl.muorg.android.ui.component.MuorgSnackbarVisuals
 import nl.muorg.android.ui.component.LocalLibraryChromeHost
 import nl.muorg.android.ui.component.ProfileSwitcherSheet
@@ -212,6 +214,12 @@ class NavViewModel @Inject constructor(
         initialValue = false,
     )
 
+    val xmasMode: StateFlow<String> = preferences.xmasMode.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = "auto",
+    )
+
     val openOnLastTab: StateFlow<Boolean> = preferences.openOnLastTab.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -300,6 +308,8 @@ fun NavGraph() {
 
     val baseUrl by navViewModel.serverUrl.collectAsStateWithLifecycle()
     val useTrueBlack by navViewModel.useTrueBlack.collectAsStateWithLifecycle()
+    val xmasMode by navViewModel.xmasMode.collectAsStateWithLifecycle()
+    val reduceMotion by navViewModel.reduceMotion.collectAsStateWithLifecycle()
     val materialYou by navViewModel.materialYou.collectAsStateWithLifecycle()
     val materialYouOverride by navViewModel.materialYouOverride.collectAsStateWithLifecycle()
     val playerBarTapOpensPlayer by navViewModel.playerBarTapOpensPlayer.collectAsStateWithLifecycle()
@@ -542,6 +552,11 @@ fun NavGraph() {
                     .align(Alignment.BottomCenter)
                     .padding(bottom = islandHeight + 12.dp),
             )
+
+            // Festive snowfall on top of everything; skipped under reduce-motion.
+            if (xmasEnabled(xmasMode) && !reduceMotion) {
+                XmasSnowOverlay()
+            }
         }
             }
     }

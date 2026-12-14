@@ -63,6 +63,7 @@ class AppPreferences @Inject constructor(
         private val KEY_ACTIVE_PROFILE_ID = longPreferencesKey("active_profile_id")
         private val KEY_ACTIVE_PROFILE_SERVER = stringPreferencesKey("active_profile_server")
         private val KEY_HOME_SECTIONS = stringPreferencesKey("home_sections")
+        private val KEY_XMAS_MODE = stringPreferencesKey("xmas_mode")
 
         /** Every Home shelf id, in the default order. */
         val HOME_SECTION_IDS = listOf("recommended", "mixes", "most", "recent")
@@ -182,6 +183,14 @@ class AppPreferences @Inject constructor(
 
     val useTrueBlack: Flow<Boolean> = context.dataStore.data
         .map { it[KEY_USE_TRUE_BLACK] ?: false }
+
+    /** X-mas styling mode: "auto" (festive window Dec 10 – Jan 10), "on" or "off". */
+    val xmasMode: Flow<String> = context.dataStore.data
+        .map { it[KEY_XMAS_MODE] ?: "auto" }
+
+    suspend fun setXmasMode(mode: String) {
+        context.dataStore.edit { it[KEY_XMAS_MODE] = mode }
+    }
 
     suspend fun setUseTrueBlack(enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[KEY_USE_TRUE_BLACK] = enabled }
