@@ -62,6 +62,10 @@ class AppPreferences @Inject constructor(
         // server-specific). The id only counts when the server matches.
         private val KEY_ACTIVE_PROFILE_ID = longPreferencesKey("active_profile_id")
         private val KEY_ACTIVE_PROFILE_SERVER = stringPreferencesKey("active_profile_server")
+        private val KEY_HOME_SECTIONS = stringPreferencesKey("home_sections")
+
+        /** Every Home shelf id, in the default order. */
+        val HOME_SECTION_IDS = listOf("recommended", "mixes", "most", "recent")
     }
 
     val serverUrl: Flow<String> = context.dataStore.data
@@ -319,6 +323,23 @@ class AppPreferences @Inject constructor(
 
     suspend fun setLastTab(route: String) {
         context.dataStore.edit { prefs -> prefs[KEY_LAST_TAB] = route }
+    }
+
+    /**
+     * Home shelf ids in display order; ids from [HOME_SECTION_IDS] that are
+     * absent from the list are hidden. Unset means the default order.
+     */
+    val homeSections: Flow<List<String>> = context.dataStore.data
+        .map { prefs ->
+            prefs[KEY_HOME_SECTIONS]
+                ?.split(',')
+                ?.filter { it in HOME_SECTION_IDS }
+                ?.ifEmpty { HOME_SECTION_IDS }
+                ?: HOME_SECTION_IDS
+        }
+
+    suspend fun setHomeSections(sections: List<String>) {
+        context.dataStore.edit { prefs -> prefs[KEY_HOME_SECTIONS] = sections.joinToString(",") }
     }
 
     suspend fun clearCredentials() {

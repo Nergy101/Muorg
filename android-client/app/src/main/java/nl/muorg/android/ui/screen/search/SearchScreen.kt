@@ -130,7 +130,7 @@ fun SearchScreen(
                 .glassField(MuorgShapes.pill),
             placeholder = {
                 Text(
-                    "Search for tracks",
+                    "Tracks, Albums or Artists...",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

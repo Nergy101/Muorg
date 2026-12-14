@@ -8,6 +8,25 @@ description: Docs are versioned per release — see [Versioned docs](/docs/devel
 
 Muorg ships as tagged GitHub releases: `v*` for the server, web app and docs images, `desktop-v*` for the desktop app, and `android-v*` for Android. This page summarizes the notable changes per release, per component. Full details are on the [GitHub Releases page](https://github.com/Nergy101/Muorg/releases).
 
+## Server & web v5.x (latest: v5.3.6)
+
+- **v5.3.6** — dependency updates across client, web client, server and Android tooling.
+- **v5.1.1** — optional holiday (Christmas) theme, active between Dec 10 and Jan 10.
+- **v5.1.0** — **listening profiles**: optional per-profile play history and stats (NER-326), so everyone on a shared server keeps their listening stats separated; server-side stats/database updates and a regenerated OpenAPI spec.
+- **v5.0.x** — version alignment: server, web, desktop and Android all at 5.0.0 (the desktop redesign is below under [Desktop 5.0.x](#desktop-50x)).
+
+## Desktop 5.1.x – 5.3.x (latest: desktop-v5.3.12)
+
+- **desktop-v5.3.0** — working **Chromecast casting in both backend modes** (local sidecar and remote server), plus cast-icon theming fixes in the mini-player and player.
+- **desktop-v5.3.2** — stats view overhaul and a settings refresh.
+- **desktop-v5.3.3 – 5.3.6** — mini-player seek bar only seeks on click/drag (with hover marker), real macOS microphone permission prompts, window title is just "Muorg".
+- **desktop-v5.3.7 – 5.3.12** — Linux aarch64 build added to the release pipeline, currently-playing track highlighted on the Queue view, album-style track rows in search results, quick-create playlist from the sidebar "+", mic/camera/screen-share disabled on Linux (WebKitGTK).
+- Per-build details on the [GitHub Releases page](https://github.com/Nergy101/Muorg/releases?q=desktop).
+
+## Android 5.0.x (latest: android-v5.0.1)
+
+- **android-v5.0.0 / v5.0.1** — version alignment with the 5.x line; pairs with the [server & web v5.x](#server--web-v5x-latest-v536) releases, including listening profiles.
+
 ## Desktop 5.0.x
 
 The desktop app ships on its own `desktop-v*` tags, published separately from the server and web `v*` releases.
@@ -23,159 +42,161 @@ The desktop app ships on its own `desktop-v*` tags, published separately from th
 - **Desktop App**: Favorites playlist always pinned on top with a gold star icon; smart playlists work in the detail view; toasts confirm add-to-playlist.
 - **All components**: version alignment — server, web, desktop and Android all at **5.0.0**.
 
-## v4.6.3
+## v4.x and earlier
+
+#### v4.6.3
 
 - **Web**: removed the Media Session `seekbackward`/`seekforward` handlers — mice whose back/forward buttons map to those media actions no longer skip the music 10s per click. Keyboard seeking (← / → / J / L) is unchanged.
 
-## v4.6.2
+#### v4.6.2
 
 - **Web**: the queue side panel's collapse chevron in the maximized player now sits small in the glass card's top-right corner — pointing right to expand, left to collapse — and the queue track count moved next to the "Queue" label as "N tracks".
 
-## v4.6.1
+#### v4.6.1
 
 - **Web**: the queue side panel in the maximized player (desktop, wide windows) now has a small chevron tab on the glass card's right edge to collapse and re-expand it; collapsing frees the reserved space so the controls panel returns to its normal width.
 
-## v4.6.0
+#### v4.6.0
 
 - **Web**: the maximized player now shows the queue in a side panel on the right of the glass controls card whenever the window is wide enough (content column ≥ 820px); in art-fullscreen mode a collapsed "Queue" menu in the top right expands to the same list. Both lists support drag-to-reorder (with auto-scroll near the edges), per-track 3-dots actions and remove-from-queue.
 - **Web**: fixed the popout miniplayer going silent after track changes while it was open — the mute flag and captured audio track now follow the PiP session across track handoffs.
 
-## v4.5.2
+#### v4.5.2
 
 - **Web**: in an installed iOS PWA, the app shell now gets extra top padding so the iOS 26+ system top fade no longer sits under the header glass and blurs it.
 
-## v4.5.1
+#### v4.5.1
 
 - **Web**: leaving the maximized player while in art-fullscreen (FS) mode now disables FS mode, so the normal sidenav is shown again instead of staying collapsed.
 
-## v4.4.6
+#### v4.4.6
 
 - **Web**: the heart icon in the track bottom sheets (track actions / context menu) is now **filled** when the track is favorited, matching the player view.
 
-## v4.4.5
+#### v4.4.5
 
 - **Web**: player action buttons reordered to **favorite → add to playlist → queue**.
 - **Android**: the album backdrop gets the same sideways linear edge fade as the web mobile album view.
 
-## v4.4.4
+#### v4.4.4
 
 - **Web**: fullscreen player polish — full-bleed backdrop with the sidebar floating above it as frosted glass, sidenav auto-collapses in the maximized player and FS mode, album title shown after the artist in FS mode, next-track button right of the progress ring, the whole collapsed sidebar is clickable to expand, and album track-list play buttons / format pills use the album's own art colour.
 
-## v4.4.3
+#### v4.4.3
 
 - **Web**: FS player refinements — fullscreen backdrop at lg, floating Muorg brand top-left with expandable menu, sideways fade kept in FS mode, album view backdrop vignette becomes a sideways fade, and the phone-only bottom padding is dropped from the desktop transport row.
 
-## v4.4.2
+#### v4.4.2
 
 - **Android**: home-screen widgets fully implemented; blurred cover backdrop for the album screen and maximized player, matching web mobile; widget tint and PendingIntent fixes.
 - **Web**: player backdrop fixes — restored the radial/soft edge fade, bareless routes (player / connect / player-queue) run full-bleed below lg, and the backdrop fills the pane on wide desktop without the cover sliding behind the controls on short viewports.
 
-## v4.4.1
+#### v4.4.1
 
 - **Web**: the collapsed sidebar keeps its full width, and the mini-player volume control only appears when the sidebar is collapsed.
 
-## v4.4.0
+#### v4.4.0
 
 - **Web + Android**: player UI parity — mobile fullscreen mode and layout parity across web and Android.
 
-## v4.3.0
+#### v4.3.0
 
 - **All clients**: the updated **Mage icon set** everywhere — web and desktop now share one vendored set (`src/assets/mage-icons/`), the desktop client switched from Feather to Mage, and Android replaced its Material icons with Mage vector drawables generated from the same SVGs.
 - **Web**: the desktop player view shows **queue**, **add to playlist** and **favourite** controls in a pill left of the sound slider.
 
-## v4.2.0
+#### v4.2.0
 
 - **Server + all clients**: the stream token moved from the query string to the path — audio now streams from `GET /stream/{token}/{id}` instead of `/stream?id=…&token=…`, keeping tokens out of URLs and logs. The OpenAPI spec and all generated clients (web, desktop, Android) were regenerated to match.
 - **Web**: the search page is now a fixed, centered 900px column at every window width, so the search bar stays evenly wide instead of stretching with the window.
 - **Web**: on desktop, the library search bar moved from the floating bottom bar to the top of the Library view; mobile keeps it in the bottom bar.
 
-## v4.1.1
+#### v4.1.1
 
 - **Web**: clicking **Search** in the desktop sidebar auto-focuses the search input, so you can type immediately.
 
-## v4.1.0
+#### v4.1.0
 
 - **Android**: search history is no longer written on every keystroke — a query is recorded when you press Search (Enter) or pick a result track, so typing "the quick brown fox" yields one history pill instead of seven.
 - **Android**: the Settings info section now shows the **server version** (read from the `X-Muorg-Version` header on `/api/health`), so you can see at a glance whether the server is behind the app.
 - **Android + Server**: a new **Update server** row in Settings asks the server to check GitHub for a newer release. New `POST /api/admin/update` endpoint returns `up_to_date` / `update_available` with the exact `docker pull` + `docker compose up -d` command, since the server ships as a Docker image and a running container cannot pull its own replacement.
 
-## v4.0.5
+#### v4.0.5
 
 - **All components**: version alignment — server, web and Android all at 4.0.5.
 - **Web + Android**: album rows show a small cover; playlist screens get a top download button and a play/shuffle row; album detail redesigned with full-width title, subtitle, action buttons and a 3-dots bottom sheet; statistics charts put the track/artist title above the bar (Android bins the track-length chart into at most ~12 bars).
 
-## v4.0.4
+#### v4.0.4
 
 - **Web**: all in-place context menus and dropdowns replaced with bottom sheets.
 - **Web**: home shelves fill the viewport (shelf cap = grid columns, mixes = 2 rows).
 - **Android + Web**: settings parity — Android settings match the web client; the web library regains the album-list layout.
 
-## v4.0.3
+#### v4.0.3
 
 - **Android**: the track sheet now matches the web track context menu — rating stars, play next, queue, download, select, delete. Album context menus get a filled play button with the cover colour, add-to-queue and view-album.
 - **Android + Web**: Reports and Statistics moved above the collapsible sections in Settings; the Android settings screen shows the Muorg logo centred at the top; Android dropdown menus replaced with bottom sheets; downloaded badge next to the track count on playlist and album cards.
 
-## v4.0.2
+#### v4.0.2
 
 - **Android**: web parity pass — library top bar, playlist sort, collapsible settings sections and a statistics screen with real charts.
 
-## v4.0.1
+#### v4.0.1
 
 - **Web**: iOS 26 top-edge blur removed (black-translucent status bar dropped); search placeholder and empty state on Android.
 
-## v4.0.0
+#### v4.0.0
 
 - **All components**: new vinyl-orc logo on every surface, including the docs site.
 
-## v3.4.3
+#### v3.4.3
 
 - **Web App**: the album view now uses the dominant colour picked from the album cover — the same colour the maximized player derives when that album is playing — for the big play button and the lossless (FLAC) format badges in the album's track list.
 - **Web App**: the cover backdrop on the maximized player and the album overview is sharper (blur 40px → 24px), and on mobile the maximized player's backdrop runs edge to edge without the vignette fade.
 - **Desktop App**: internal refactor — shared utils/components live in the top-level `src/` tree (`@shared`) and the desktop client's imports were updated to match. No behaviour change.
 
-## v3.4.2
+#### v3.4.2
 
 - **Server**: new `DELETE /api/tracks/{id}` endpoint — deletes the track's file (local library or S3) and its database row with cascades, and invalidates the cached cover art.
 - **Web App**: Reports — count badges now appear only on issue reports (missing metadata, duplicates, missing album cover); Recently played and Most played no longer show counts. The Duplicates report has a **Delete from server** button per track, with a confirmation dialog.
 - **Web App**: the maximized player and the album overview now share one cover-derived backdrop — the blurred album cover stretched fullscreen with edges masked into the background. On desktop the album backdrop fades into the sidebar/background `#1C1917` (mobile keeps the plain theme background), and the maximized player's edges fade the same way instead of ending in a hard seam. The artist page was rebuilt for wide screens (all sections share one 900px column), the player's sleep-timer/actions pill moved underneath the transport buttons on desktop, and the non-functional Chromecast button was hidden in the web client.
 
-## v3.4.1
+#### v3.4.1
 
 - **Web + Android**: search screen polish — recent-results header/row padding aligned, cover tile background while artwork loads, the playing row shows its cover with an equalizer overlay instead of replacing it, and playing a track no longer reorders recent search results.
 - **Shared API client**: request bodies are now read via `clone().text()` unconditionally — Firefox's `Request.body` is `null`, which sent empty POST/DELETE bodies (server `400 EOF`) and broke favorites and other writes.
 
-## v3.4.0
+#### v3.4.0
 
 - **Web + Android**: new **Search** tab and screen — a search bar on top with recent searches/results as track rows. First tap opens the Search screen; a second tap while on it focuses the input and opens the keyboard. Recent search results are persisted (web settings store, Android SharedPreferences).
 
-## v3.3.0
+#### v3.3.0
 
 - **Server**: WAV support — scanning, tag reading and tag editing now cover `.wav` files. Tags are written to the WAV's ID3 chunk (what DJ software and taggers use), with RIFF LIST/INFO read as a fallback and copied into the new ID3 tag on the first edit so no fields disappear; every other chunk (audio, cue points, smpl, bext, iXML) is left byte-for-byte as it was. Streaming and casting send WAV through the existing MP3 transcode path, like FLAC. Also fixes editing "featuring" on ID3 files: it removed every TXXX frame (catalogue numbers, Discogs IDs, …) and now removes only TXXX:FEATURING.
 - **Desktop App**: WAV support end to end — `.wav` files show up in the library and play, the metadata editor reads and writes their tags, and Chromecast sessions transcode them like FLAC.
 - **Web App**: playlists can be sorted by title, artist or added date (ascending/descending) from the playlist header, and the Home header has a **Shuffle all** button. WAV files play and stream like FLAC. Fixed iOS playback stalling on the lock screen — auto-advance now keeps working when the screen is locked.
 - **Android**: no new Android release in this cycle — see the [Android release notes](#android-32x--43x) (android-v3.3.8 through android-v3.5.0 shipped since v3.2.4). WAV support landed in android-v3.5.0.
 
-## v3.2.4
+#### v3.2.4
 
 - **Desktop App**: the app now checks the bundled server (sidecar) on every launch and replaces an outdated one. A sidecar left running by a previous version (after an auto-update, say) used to keep port 7700, so the new app silently talked to the old server — which is why Chromecast kept failing after updating to v3.2.3. Only a process named `muorg-server` is ever stopped; anything else on the port is left alone. The sidebar's tab bar no longer squeezes or wraps its tabs when the sidebar is narrow: it scrolls horizontally (mouse wheel works too) and keeps the active tab in view.
 - **Server**: `GET /api/health` now sends an `X-Muorg-Version` header with the server's version, which the desktop app uses to detect an outdated sidecar. The response body is unchanged.
 
-## v3.2.3
+#### v3.2.3
 
 - **Desktop App**: fixed connecting to Chromecast devices — devices showed up in the cast menu but clicking them did nothing (see Server below). Fixed favoriting: clicking the heart before the playlists finished loading created a duplicate "Favorites" playlist and the heart reverted on the next refresh, so favorites appeared broken in both local and online mode; the playlist list is now loaded first, so a favorite always lands in the one real Favorites playlist. Mouse-drag text selection is now disabled app-wide (form fields stay selectable and editable). The Connection settings tab no longer renders underneath the other tabs — four panels had fragment template roots (Teleport siblings and stray comments), which `v-show` cannot hide. Exporting a playlist to M3U now writes the file into the chosen output folder through the Tauri fs plugin; the previous blob-URL download never fired in the desktop webview and ignored the picked folder.
 - **Server**: when the API listener is loopback-only (the desktop app's sidecar binds `127.0.0.1`), the server now also binds a second, all-interfaces listener that serves only the token-protected `/stream/{token}/{id}` route, so Chromecast devices on the LAN can fetch the audio a cast session points them at. `/api/*` stays loopback-only behind the API key. This is what made Chromecast devices appear in the desktop app but do nothing when clicked.
 
-## v3.2.2
+#### v3.2.2
 
 - **Web App**: added an **Offline mode** toggle in Settings → Playback (mirroring the Android app) — when on, the player makes no network calls and only plays downloaded tracks, with a "Not downloaded" message for anything else. Settings gained an **Offline** section showing cached tracks, storage used and downloaded playlists, with a clear-cache action. The background auto-download of recent plays no longer toasts on failure (a track whose file is missing on the server used to nag "Offline download failed (404)" on every page load), and an explicit download now says the server could not find the track's file instead of a bare 404. Downloaded tracks now actually play offline: the service worker's `/stream/` route never matched cross-origin server URLs (workbox only matches a cross-origin URL when the regex matches at index 0), so cached tracks silently fell through to the network, and the server's `Vary: Accept-Encoding` header defeated Cache API matching — both fixed. A cold deep-link to a playlist no longer shows "No tracks" when the playlists list was still loading.
 - **CI**: the VPS deploy no longer races the release build — it now runs after the Release workflow completes, so a `v*` tag deploys the image it just built instead of the previous one.
 
-## v3.2.1
+#### v3.2.1
 
 - **Web App**: fixed adding songs to favorites and playlists — the API transport now rebuilds requests with an explicit body instead of cloning the Request object, which some browsers silently dropped on cross-origin POST/PATCH/DELETE calls. Add-to-playlist actions now show an error toast and revert the optimistic UI on failure instead of failing silently. Favorites toggle shows a confirmation toast again. The Playlists bottom-nav icon is now a library-music icon.
 - **Android**: consistent add-to-playlist conflict checking across all screens (library, album, playlist, player); rename-file action in the track menu with a pre-flight collision check; Playlists bottom-nav icon is now a library-music icon.
 
-## v3.2.0
+#### v3.2.0
 
 - **All components**: coordinated release implementing the handoff-audit decisions across the server, desktop, web app and Android client.
 
@@ -225,24 +246,24 @@ The Android app ships on its own `android-v*` tags, published separately from th
 - **android-v3.2.2** — swipe down to dismiss the full player; tapping a second song no longer restarts the one already playing; dragging a track to the top of an empty queue starts your queue; offline mode shows only downloaded albums and tracks, with a placeholder on Home; 3-dots track menus on playlist and mix rows.
 - **android-v3.2.1** — dragging a track across the **Your queue** / **Up next** divider moves it to the other section; offline mode is a hard, self-contained mode.
 
-## v3.1.1
+#### v3.1.1
 
 - **Server**: deterministic track ordering when pagination sort keys are tied.
 - **Desktop**: distinguish same-titled albums by album artist.
 - **Web App**: improve connection-form labels, API-key visibility accessibility, and connection-error announcements.
 - **Android**: retain previously loaded report results and show a refresh warning if reports cannot be refreshed. APK is published separately as `android-v3.1.1`.
 
-## v2.33.1
+#### v2.33.1
 
 - **Web App**: Development section in Settings with a link to the GitHub repo
 
-## v2.33.0
+#### v2.33.0
 
 - **Server**: S3-compatible **cloud storage** — index and stream music from Hetzner Object Storage, Cloudflare R2, Backblaze B2, Wasabi, MinIO, or AWS S3 (`[[library.remotes]]`)
 - **Server**: remote library scanner, cover cache for cloud tracks, range-passthrough streaming
 - **Server**: metadata write, backup, restore, and rename for cloud tracks
 
-## v2.32.x
+#### v2.32.x
 
 - **v2.32.7** — Web App: disable double-tap-to-zoom in the PWA shell
 - **v2.32.6** — Web App: dashboard nav icon, square playlist grid, pin playlists to top
@@ -253,12 +274,12 @@ The Android app ships on its own `android-v*` tags, published separately from th
 - **v2.32.1** — Web App: new queue icon, keep library scroll position when navigating back
 - **v2.32.0** — Web App: swipe between tabs, queue nav item dropped from the bottom bar
 
-## v2.31.x
+#### v2.31.x
 
 - **v2.31.1** — Web App: full-width layout on desktop, capped single-column content
 - **v2.31.0** — Web App: layout grows out on tablet and desktop
 
-## v2.30.x
+#### v2.30.x
 
 - **v2.30.7** — Web App: larger artwork and quick actions on the player screen
 - **v2.30.6** — Web App: back chevron on the queue and player screens
@@ -268,15 +289,15 @@ The Android app ships on its own `android-v*` tags, published separately from th
 - **v2.30.2 / v2.30.1** — Web App: bottom nav flush against the screen edge
 - **v2.30.0** — Web App: icon-only bottom nav with safe-area offsets; tighter player/queue for mobile; per-component release pipeline
 
-## v2.29.0
+#### v2.29.0
 
 - **Web App**: mirror the Android client as a mobile-first **PWA**; VPS deploy workflow
 
-## v2.28.0
+#### v2.28.0
 
 - **Web + Server**: mobile-first revival (NER-128–134)
 
-## v2.27.0 and earlier
+#### v2.27.0 and earlier
 
 See the [GitHub Releases page](https://github.com/Nergy101/Muorg/releases) for older releases.
 

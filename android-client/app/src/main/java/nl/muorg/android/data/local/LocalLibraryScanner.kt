@@ -7,10 +7,14 @@ import android.provider.DocumentsContract
 import android.util.Base64
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import nl.muorg.android.data.db.LocalTrack
 import java.io.File
 import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -38,16 +42,31 @@ class LocalLibraryScanner @Inject constructor(
             collectFiles(treeUri, rootDocId, audioFiles)
         }
 
-        // Phase 2: read metadata from each file and report progress
+        // Phase 2: read metadata from each file and report progress. Reading a
+        // file is independent I/O + native parsing, so files are processed with
+        // bounded parallelism; results are awaited in file order, so the
+        // library's order (and progress) is unchanged.
         val total = audioFiles.size
-        val results = mutableListOf<LocalTrack>()
-        val artExtractedAlbums = mutableSetOf<String>()
-        audioFiles.forEachIndexed { index, file ->
-            readTrack(file.uri, file.name, file.size, artExtractedAlbums, file.dirCoverUri)
-                ?.let { results.add(it) }
-            onProgress(index + 1, total)
-        }
-        results
+        val done = java.util.concurrent.atomic.AtomicInteger(0)
+        val artExtractedAlbums = ConcurrentHashMap.newKeySet<String>()
+        val permits = Semaphore(SCAN_PARALLELISM)
+        audioFiles
+            .map { file ->
+                async {
+                    permits.withPermit {
+                        readTrack(file.uri, file.name, file.size, artExtractedAlbums, file.dirCoverUri)
+                    }
+                }
+            }
+            .map { deferred ->
+                deferred.await().also { onProgress(done.incrementAndGet(), total) }
+            }
+            .filterNotNull()
+    }
+
+    private companion object {
+        /** How many files get their metadata read at once. */
+        const val SCAN_PARALLELISM = 4
     }
 
     private data class Child(val docId: String, val name: String, val mime: String, val size: Long)
