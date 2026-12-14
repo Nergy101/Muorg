@@ -5,8 +5,10 @@
 //! taken, the fresh sidecar fails to bind, and the app silently talks to the
 //! old server — which, for instance, had no LAN stream listener, so casting
 //! looked broken. On startup we therefore ask whoever holds the port for its
-//! version (`X-Muorg-Version` on `/api/health`) and, if it is not this app's
-//! version, stop it and start the bundled one.
+//! version (`X-Muorg-Version` on `/api/health`) and, if it is not the bundled
+//! sidecar's version, stop it and start the bundled one. Comparing against the
+//! bundled binary (not the app) matters because server and desktop versions
+//! track separately; otherwise every launch would restart the bundled sidecar.
 //!
 //! Only a process named `muorg-server*` is ever stopped. Anything else on the
 //! port is left alone.
@@ -237,11 +239,41 @@ fn stop_outdated(port: u16) -> Result<(), String> {
 
 // ── Entry point ─────────────────────────────────────────────────────────────
 
-/// Make sure a sidecar of this app's version is serving on [`PORT`]: reuse a
-/// current one, replace an outdated one, start one if none runs.
+/// Version of the bundled sidecar binary (`muorg-server --version`, e.g. "5.1.0").
+///
+/// The probe target must be the *bundled* server's version, not the app's:
+/// server and desktop are versioned independently, so comparing against the
+/// app version would classify the bundled sidecar itself as outdated and
+/// stop+respawn it on every launch.
+async fn bundled_sidecar_version(app: &tauri::AppHandle) -> Option<String> {
+    let cmd = app.shell().sidecar("muorg-server").ok()?.args(["--version"]);
+    let out = cmd.output().await.ok()?;
+    parse_version_output(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// clap prints `muorg-server 5.1.0`; the version is the last whitespace token.
+fn parse_version_output(out: &str) -> Option<String> {
+    let v = out.split_whitespace().last()?;
+    (!v.is_empty()).then(|| v.to_owned())
+}
+
+/// Make sure a sidecar of this app's bundled version is serving on [`PORT`]:
+/// reuse a current one, replace an outdated one, start one if none runs.
 pub async fn ensure_running(app: tauri::AppHandle, config_path: String) {
-    let expected = env!("CARGO_PKG_VERSION");
-    match probe(PORT, expected).await {
+    let app_version = env!("CARGO_PKG_VERSION");
+    let expected = match bundled_sidecar_version(&app).await {
+        Some(v) => {
+            if v != app_version {
+                eprintln!(
+                    "[sidecar] bundled server is {v} but app is {app_version}; \
+                     rebuild the sidecar (scripts/copy-sidecar.sh) after a server release"
+                );
+            }
+            v
+        }
+        None => app_version.to_string(),
+    };
+    match probe(PORT, &expected).await {
         Probe::Current => return,
         Probe::Free => {}
         Probe::Outdated { reported } => {
@@ -305,6 +337,13 @@ mod tests {
     #[test]
     fn a_server_without_the_header_is_outdated() {
         assert_eq!(classify(None, "3.2.3"), Probe::Outdated { reported: None });
+    }
+
+    #[test]
+    fn version_output_yields_the_last_token() {
+        assert_eq!(parse_version_output("muorg-server 5.1.0\n"), Some("5.1.0".into()));
+        assert_eq!(parse_version_output("muorg-server 5.1.0"), Some("5.1.0".into()));
+        assert_eq!(parse_version_output(""), None);
     }
 
     #[test]
