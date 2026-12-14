@@ -15,8 +15,9 @@ Muorg ships as tagged GitHub releases: `v*` for the server, web app and docs ima
 - **v5.1.0** — **listening profiles**: optional per-profile play history and stats (NER-326), so everyone on a shared server keeps their listening stats separated; server-side stats/database updates and a regenerated OpenAPI spec.
 - **v5.0.x** — version alignment: server, web, desktop and Android all at 5.0.0 (the desktop redesign is below under [Desktop 5.0.x](#desktop-50x)).
 
-## Desktop 5.1.x – 5.3.x (latest: desktop-v5.3.12)
+## Desktop 5.1.x – 5.3.x (latest: desktop-v5.3.13)
 
+- **desktop-v5.3.13** — Stats page line charts are taller and render with crisp, unscaled strokes (hover a point for its value), and the holiday **X-mas styling is now a three-way toggle at the top of Appearance** (Auto = Dec 10 – Jan 10, Always on, Off; the choice is remembered). The bundled sidecar is also checked against the *bundled binary's* version at startup, so an outdated server on port 7700 is replaced once instead of on every launch.
 - **desktop-v5.3.0** — working **Chromecast casting in both backend modes** (local sidecar and remote server), plus cast-icon theming fixes in the mini-player and player.
 - **desktop-v5.3.2** — stats view overhaul and a settings refresh.
 - **desktop-v5.3.3 – 5.3.6** — mini-player seek bar only seeks on click/drag (with hover marker), real macOS microphone permission prompts, window title is just "Muorg".
