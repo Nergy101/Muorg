@@ -228,7 +228,7 @@ const dayTotals = computed(() => {
   }
   return out;
 });
-const DAY_W = 600, DAY_H = 120, DAY_PAD_L = 34, DAY_PAD_R = 8, DAY_PAD_T = 8, DAY_PAD_B = 20;
+const DAY_W = 600, DAY_H = 170, DAY_PAD_L = 34, DAY_PAD_R = 8, DAY_PAD_T = 8, DAY_PAD_B = 20;
 const dayMax = computed(() => Math.max(1, ...dayTotals.value.map((d) => d.secs)));
 const dayPoints = computed(() => {
   const rows = dayTotals.value;
@@ -304,7 +304,7 @@ onMounted(async () => {
   }
 });
 
-const CUM_W = 600, CUM_H = 150, CUM_PAD_L = 40, CUM_PAD_R = 8, CUM_PAD_T = 8, CUM_PAD_B = 20;
+const CUM_W = 600, CUM_H = 210, CUM_PAD_L = 40, CUM_PAD_R = 8, CUM_PAD_T = 8, CUM_PAD_B = 20;
 const cumPoints = computed(() => {
   const evs = [...allTimeEvents.value].sort((a, b) => a.played_at - b.played_at);
   if (!evs.length) return "";
@@ -372,8 +372,8 @@ const yearRows = computed(() => {
   }
   return [...map.entries()].map(([year, count]) => ({ year, count })).sort((a, b) => a.year - b.year);
 });
-// Chart geometry: viewBox 600x170, room on the left for y-axis labels.
-const CHART_W = 600, CHART_H = 170, PAD_L = 34, PAD_R = 8, PAD_T = 8, PAD_B = 20;
+// Chart geometry: viewBox 600x230, room on the left for y-axis labels.
+const CHART_W = 600, CHART_H = 230, PAD_L = 34, PAD_R = 8, PAD_T = 8, PAD_B = 20;
 const yearMax = computed(() => Math.max(1, ...yearRows.value.map((r) => r.count)));
 /** Round the max up to a "nice" number so y-ticks land on clean values. */
 const yearNiceMax = computed(() => {
@@ -535,13 +535,14 @@ v-for="card in [
           <h3 class="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-on-surface-variant">
             <FeatherIcon name="trending-up" class="h-3.5 w-3.5" /> Listening time over last {{ days }} days
           </h3>
-          <svg v-if="timeline.length" :viewBox="`0 0 ${DAY_W} ${DAY_H}`" class="h-32 w-full" preserveAspectRatio="none">
+          <svg v-if="timeline.length" :viewBox="`0 0 ${DAY_W} ${DAY_H}`" class="h-48 w-full" preserveAspectRatio="none">
             <line
               v-for="v in dayYTicks"
               :key="v"
               :x1="DAY_PAD_L" :x2="DAY_W - DAY_PAD_R"
               :y1="dayY(v)" :y2="dayY(v)"
               stroke="var(--outline)" stroke-width="1" stroke-opacity="0.4"
+              vector-effect="non-scaling-stroke"
             />
             <text
               v-for="v in dayYTicks"
@@ -551,7 +552,7 @@ v-for="card in [
               class="fill-on-surface-variant"
               style="font-size: 9px"
             >{{ v }}h</text>
-            <polyline :points="dayPoints" fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linejoin="round" />
+            <polyline :points="dayPoints" fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
             <circle
               v-for="(r, i) in dayTotals"
               :key="r.key"
@@ -561,6 +562,7 @@ v-for="card in [
               fill="var(--surface)"
               stroke="var(--primary)"
               stroke-width="1.5"
+              vector-effect="non-scaling-stroke"
               :title="`${fmtDay(r.key)}: ${fmtDuration(r.secs)}`"
             />
             <text
@@ -746,13 +748,14 @@ v-for="card in [
           <h3 class="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-on-surface-variant">
             <FeatherIcon name="trending-up" class="h-3.5 w-3.5" /> Tracks per release year
           </h3>
-          <svg v-if="yearRows.length" :viewBox="`0 0 ${CHART_W} ${CHART_H}`" class="h-48 w-full" preserveAspectRatio="none">
+          <svg v-if="yearRows.length" :viewBox="`0 0 ${CHART_W} ${CHART_H}`" class="h-64 w-full" preserveAspectRatio="none">
             <line
               v-for="v in yearYTicks"
               :key="v"
               :x1="PAD_L" :x2="CHART_W - PAD_R"
               :y1="yearY(v)" :y2="yearY(v)"
               stroke="var(--outline)" stroke-width="1" stroke-opacity="0.4"
+              vector-effect="non-scaling-stroke"
             />
             <text
               v-for="v in yearYTicks"
@@ -762,7 +765,7 @@ v-for="card in [
               class="fill-on-surface-variant"
               style="font-size: 9px"
             >{{ v }}</text>
-            <polyline :points="yearPoints" fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linejoin="round" />
+            <polyline :points="yearPoints" fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
             <circle
               v-for="(r, i) in yearRows"
               :key="r.year"
@@ -771,6 +774,7 @@ v-for="card in [
               :fill="hoveredYearPoint === i ? 'var(--primary)' : 'var(--surface)'"
               :stroke="hoveredYearPoint === i ? 'var(--primary)' : 'var(--on-surface-variant)'"
               stroke-width="1.5"
+              vector-effect="non-scaling-stroke"
               class="cursor-pointer"
               @mouseenter="hoveredYearPoint = i"
               @mouseleave="hoveredYearPoint = null"
@@ -783,7 +787,7 @@ v-for="card in [
               class="fill-on-surface"
               style="font-size: 10px; font-weight: 600"
             >{{ yearRows[hoveredYearPoint].year }}: {{ yearRows[hoveredYearPoint].count }}</text>
-            <line v-for="t in yearTicks" :key="t" :x1="yearTickX(t)" :x2="yearTickX(t)" :y1="CHART_H - PAD_B" :y2="CHART_H - PAD_B + 5" stroke="var(--outline)" stroke-width="1" />
+            <line v-for="t in yearTicks" :key="t" :x1="yearTickX(t)" :x2="yearTickX(t)" :y1="CHART_H - PAD_B" :y2="CHART_H - PAD_B + 5" stroke="var(--outline)" stroke-width="1" vector-effect="non-scaling-stroke" />
             <text
               v-for="t in yearTicks"
               :key="`t${t}`"
@@ -809,13 +813,14 @@ v-for="card in [
             <FeatherIcon name="trending-up" class="h-3.5 w-3.5" /> Total listening time (all time)
             <span class="ml-auto font-normal normal-case tracking-normal text-on-surface-variant">{{ cumTotalHours }} h</span>
           </h3>
-          <svg v-if="allTimeEvents.length" :viewBox="`0 0 ${CUM_W} ${CUM_H}`" class="h-40 w-full" preserveAspectRatio="none">
+          <svg v-if="allTimeEvents.length" :viewBox="`0 0 ${CUM_W} ${CUM_H}`" class="h-56 w-full" preserveAspectRatio="none">
             <line
               v-for="v in cumYTicks"
               :key="v"
               :x1="CUM_PAD_L" :x2="CUM_W - CUM_PAD_R"
               :y1="cumY(v)" :y2="cumY(v)"
               stroke="var(--outline)" stroke-width="1" stroke-opacity="0.4"
+              vector-effect="non-scaling-stroke"
             />
             <text
               v-for="v in cumYTicks"
@@ -825,7 +830,7 @@ v-for="card in [
               class="fill-on-surface-variant"
               style="font-size: 9px"
             >{{ v }}h</text>
-            <polyline :points="cumPoints" fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linejoin="round" />
+            <polyline :points="cumPoints" fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
             <text
               v-for="y in cumXTicks"
               :key="y"
