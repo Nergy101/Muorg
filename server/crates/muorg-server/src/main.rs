@@ -80,6 +80,15 @@ fn find_config() -> Option<PathBuf> {
 
 #[tokio::main]
 async fn main() {
+    // Handled before anything else (config load, logging, DB, listeners):
+    // scripts/copy-sidecar.sh and the desktop app's sidecar probe both run
+    // `muorg-server --version` and expect a one-line `muorg-server X.Y.Z`
+    // followed by exit — not a running server.
+    if std::env::args().any(|a| a == "--version") {
+        println!("muorg-server {}", env!("CARGO_PKG_VERSION"));
+        std::process::exit(0);
+    }
+
     let config = match find_config() {
         Some(path) => {
             // Logging not yet up; use println for this one message.

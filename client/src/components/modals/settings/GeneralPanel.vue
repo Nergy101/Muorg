@@ -190,8 +190,8 @@ async function copyPathToClipboard(path: string) {
                   <button
                     type="button"
                     class="inline-flex items-center gap-1.5 text-[11px] text-on-surface-variant underline decoration-dotted underline-offset-2 hover:text-on-surface"
-                    @click="openReleaseUrl('https://github.com/Nergy101/Muorg/releases?q=desktop-v')"
-                    @mouseenter="showLinkTooltip('https://github.com/Nergy101/Muorg/releases?q=desktop-v', $event)"
+                    @click="openReleaseUrl('https://github.com/Nergy101/Muorg/releases?q=desktop')"
+                    @mouseenter="showLinkTooltip('https://github.com/Nergy101/Muorg/releases?q=desktop', $event)"
                     @mouseleave="hideLinkTooltip"
                   >
                     <FeatherIcon name="github" class="h-3 w-3 shrink-0" />

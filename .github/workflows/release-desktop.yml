@@ -58,6 +58,10 @@ jobs:
 
   desktop:
     needs: version
+    # A hung build step must fail fast, not occupy a runner for the 6h
+    # default (seen on desktop-v5.3.15/5.3.16, stuck 2.5h+ in the Tauri
+    # build). Healthy runs finish in ~25-35 min across the matrix.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
