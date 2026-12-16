@@ -322,15 +322,6 @@ function closeTrackMenu() {
       </div>
       <div v-if="menu" class="fixed inset-0 z-[399]" @click="closeMenu" @contextmenu.prevent="closeMenu" />
     </Teleport>
-
-    <!-- Track row context menu (same shared menu as album/playlist/queue rows) -->
-    <TrackContextMenu
-      v-if="trackMenu"
-      :x="trackMenu.x"
-      :y="trackMenu.y"
-      :track="trackMenu.track"
-      @close="closeTrackMenu"
-    />
 </template>
                 </span>
               </span>
@@ -532,6 +523,15 @@ function closeTrackMenu() {
           No results for “{{ searchQuery }}”.
         </p>
       </template>
+
+      <!-- Track row context menu (same shared menu as album/playlist/queue rows) -->
+      <TrackContextMenu
+        v-if="trackMenu"
+        :x="trackMenu.x"
+        :y="trackMenu.y"
+        :track="trackMenu.track"
+        @close="closeTrackMenu"
+      />
     </div>
   </div>
 </template>
