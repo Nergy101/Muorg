@@ -5,6 +5,7 @@ import { useCatalogStore } from "../../stores/catalog";
 import { usePlaylistStore } from "../../stores/playlists";
 import { useSettingsStore } from "../../stores/settings";
 import { usePlaylistAdd } from "../../composables/usePlaylistAdd";
+import { useClampedMenuPosition } from "../../composables/useClampedMenuPosition";
 import { navigate } from "../../state/navigation";
 import { albumIdentityKey } from "@shared/utils/albumIdentity";
 import { albumArtistOf } from "../../composables/useAlbums";
@@ -728,6 +729,11 @@ const contextMenu = ref<{
   playlistEntryId?: number;
 } | null>(null);
 const contextMenuRef = ref<HTMLElement | null>(null);
+const { style: contextMenuStyle } = useClampedMenuPosition(
+  () => ({ x: contextMenu.value?.x ?? 0, y: contextMenu.value?.y ?? 0 }),
+  contextMenuRef,
+  () => contextMenu.value !== null,
+);
 
 function openContextMenu(e: MouseEvent, tracks: CatalogTrack[], playlistEntryId?: number) {
   e.preventDefault();
@@ -1231,7 +1237,7 @@ defineExpose({ scrollToTrackId, expandAllGroups, collapseAllGroups, openContextM
       v-if="contextMenu"
       ref="contextMenuRef"
       class="fixed z-[300] min-w-[180px] rounded-lg border border-outline bg-surface-container py-1 shadow-xl"
-      :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
+      :style="contextMenuStyle"
       @click.stop
     >
       <button

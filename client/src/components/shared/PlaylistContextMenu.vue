@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
+import { useClampedMenuPosition } from "../../composables/useClampedMenuPosition";
 import PlaylistIcon from "@shared/components/PlaylistIcon.vue";
 import PlaylistIconPicker from "./PlaylistIconPicker.vue";
 import PlaylistExportDialog from "./PlaylistExportDialog.vue";
@@ -17,6 +18,12 @@ import type { Playlist } from "../../types";
  */
 const props = defineProps<{ x: number; y: number; playlist: Playlist }>();
 const emit = defineEmits<{ (e: "close"): void }>();
+
+// Clamp into the viewport so a menu opened near the right/bottom edge
+// stays fully on screen. Both the action menu and the edit form share the
+// ref — only one is rendered at a time.
+const menuRef = ref<HTMLElement | null>(null);
+const { style: menuStyle } = useClampedMenuPosition(() => ({ x: props.x, y: props.y }), menuRef, () => true);
 
 const playlistStore = usePlaylistStore();
 const store = useCatalogStore();
@@ -116,8 +123,9 @@ async function remove() {
     <!-- Action menu -->
     <div
       v-if="!editing"
+      ref="menuRef"
       class="fixed z-[300] min-w-[150px] rounded-lg border border-outline bg-surface-container py-1 shadow-xl"
-      :style="{ left: x + 'px', top: y + 'px' }"
+      :style="menuStyle"
       @click.stop
       @contextmenu.stop
     >
@@ -172,8 +180,9 @@ async function remove() {
     <!-- Inline edit form (rename + icon) -->
     <div
       v-else
+      ref="menuRef"
       class="fixed z-[300] w-[240px] rounded-lg border border-outline bg-surface-container p-2 shadow-xl"
-      :style="{ left: x + 'px', top: y + 'px' }"
+      :style="menuStyle"
       @click.stop
       @contextmenu.stop
     >

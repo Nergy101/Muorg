@@ -5,6 +5,7 @@ import { useCatalogStore } from "../../stores/catalog";
 import { FAVORITES_PLAYLIST_NAME, usePlaylistStore } from "../../stores/playlists";
 import { useSettingsStore } from "../../stores/settings";
 import { usePlaylistAdd } from "../../composables/usePlaylistAdd";
+import { useClampedMenuPosition } from "../../composables/useClampedMenuPosition";
 import { getServerUrl } from "../../api/client";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import PlaylistIconPicker from "../shared/PlaylistIconPicker.vue";
@@ -236,6 +237,11 @@ async function handleShufflePlaylist(id: number) {
 
 const playlistContextMenu = ref<{ x: number; y: number; id: number; name: string } | null>(null);
 const playlistContextMenuRef = ref<HTMLElement | null>(null);
+const { style: playlistContextMenuStyle } = useClampedMenuPosition(
+  () => ({ x: playlistContextMenu.value?.x ?? 0, y: playlistContextMenu.value?.y ?? 0 }),
+  playlistContextMenuRef,
+  () => playlistContextMenu.value !== null,
+);
 
 function openPlaylistContextMenu(e: MouseEvent, id: number, name: string) {
   e.preventDefault();
@@ -643,7 +649,7 @@ const exportingPlaylist = ref<Playlist | null>(null);
       v-if="playlistContextMenu"
       ref="playlistContextMenuRef"
       class="fixed z-[300] min-w-[140px] rounded-lg border border-outline bg-surface-container py-1 shadow-xl"
-      :style="{ left: playlistContextMenu.x + 'px', top: playlistContextMenu.y + 'px' }"
+      :style="playlistContextMenuStyle"
       @click.stop
     >
       <button

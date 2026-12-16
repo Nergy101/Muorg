@@ -7,6 +7,7 @@ import { useSettingsStore } from "../../stores/settings";
 import { useCastStore } from "../../stores/cast";
 import { usePlaylistStore } from "../../stores/playlists";
 import { usePlaylistAdd } from "../../composables/usePlaylistAdd";
+import { useClampedMenuPosition } from "../../composables/useClampedMenuPosition";
 import { navigate } from "../../state/navigation";
 import { albumIdentityKey } from "@shared/utils/albumIdentity";
 import { albumArtistOf } from "../../composables/useAlbums";
@@ -170,6 +171,14 @@ const { tryAddToPlaylist } = usePlaylistAdd();
 
 const contextMenu = ref<{ x: number; y: number } | null>(null);
 const contextMenuRef = ref<HTMLElement | null>(null);
+// The player-bar menu opens upward (translateY(-100%)), so only the
+// horizontal position needs clamping; the vertical anchor stays at the click.
+const { left: contextMenuLeft } = useClampedMenuPosition(
+  () => ({ x: contextMenu.value?.x ?? 0, y: contextMenu.value?.y ?? 0 }),
+  contextMenuRef,
+  () => contextMenu.value !== null,
+  { clampY: false },
+);
 const playlistSubmenuOpen = ref(false);
 const playlistBtnContainerRef = ref<HTMLElement | null>(null);
 const trackPlaylistIds = ref<Set<number>>(new Set());
@@ -1103,7 +1112,7 @@ onUnmounted(() => {
         v-if="contextMenu"
         ref="contextMenuRef"
         class="fixed z-[301] min-w-[160px] glass-strong rounded-2xl py-1 shadow-xl"
-        :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px', transform: 'translateY(-100%)' }"
+        :style="{ left: contextMenuLeft + 'px', top: contextMenu.y + 'px', transform: 'translateY(-100%)' }"
         @click.stop
       >
         <button

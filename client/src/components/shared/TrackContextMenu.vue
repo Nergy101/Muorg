@@ -18,10 +18,16 @@ import { usePlaylistAdd } from "../../composables/usePlaylistAdd";
 import { navigate, metadataEditorOpen } from "../../state/navigation";
 import { albumIdentityKey } from "@shared/utils/albumIdentity";
 import { albumArtistOf } from "../../composables/useAlbums";
+import { useClampedMenuPosition } from "../../composables/useClampedMenuPosition";
 import type { CatalogTrack } from "../../types";
 
 const props = defineProps<{ x: number; y: number; track: CatalogTrack }>();
 const emit = defineEmits<{ close: [] }>();
+
+// Clamp the menu into the viewport: a 3-dots near the right/bottom edge
+// opens the menu shifted left/up instead of mostly off-screen.
+const menuRef = ref<HTMLElement | null>(null);
+const { style: menuStyle } = useClampedMenuPosition(() => ({ x: props.x, y: props.y }), menuRef, () => true);
 
 const store = useCatalogStore();
 const playlistStore = usePlaylistStore();
@@ -94,6 +100,13 @@ const submenuTopPx = computed(() => {
   return Math.max(8 - rect.top, -overflow);
 });
 
+/** Flip the playlist submenu to the left side when it would overflow the right edge. */
+const submenuOnLeft = computed(() => {
+  const el = menuRef.value;
+  if (!el) return false;
+  return el.getBoundingClientRect().right + 170 > window.innerWidth - 8;
+});
+
 async function addToPlaylist(playlistId: number) {
   const playlist = playlists.value.find((p) => p.id === playlistId);
   await tryAddToPlaylist(playlistId, [props.track.id], playlist?.name ?? "");
@@ -111,8 +124,9 @@ onUnmounted(() => document.removeEventListener("keydown", onKeydown));
 <template>
   <Teleport to="body">
     <div
+      ref="menuRef"
       class="fixed z-[300] min-w-[180px] rounded-2xl bg-surface py-1 shadow-xl ring-1 ring-outline/20"
-      :style="{ left: x + 'px', top: y + 'px' }"
+      :style="menuStyle"
       @click.stop
     >
       <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-on-surface hover:bg-surface-container" @click="playNow">
@@ -149,11 +163,12 @@ onUnmounted(() => document.removeEventListener("keydown", onKeydown));
           <FeatherIcon name="chevron-right" class="h-3.5 w-3.5 shrink-0 text-on-surface-variant" />
         </button>
         <!-- Transparent bridge covering the gap between button and submenu -->
-        <div class="absolute right-0 top-0 h-full w-2 translate-x-full" />
+        <div class="absolute top-0 h-full w-2" :class="submenuOnLeft ? 'left-0 -translate-x-full' : 'right-0 translate-x-full'" />
         <div
           v-if="playlistSubmenuOpen && menuPlaylists.length"
-          class="absolute left-full z-[310] min-w-[160px] max-w-[220px] overflow-y-auto rounded-2xl bg-surface py-1 shadow-xl ring-1 ring-outline/20"
-          :style="{ top: submenuTopPx + 'px', maxHeight: 'min(320px, 70vh)', marginLeft: '2px' }"
+          class="absolute z-[310] min-w-[160px] max-w-[220px] overflow-y-auto rounded-2xl bg-surface py-1 shadow-xl ring-1 ring-outline/20"
+          :class="submenuOnLeft ? 'right-full mr-[2px]' : 'left-full ml-[2px]'"
+          :style="{ top: submenuTopPx + 'px', maxHeight: 'min(320px, 70vh)' }"
         >
           <template v-if="playlistsAlreadyIn.length">
             <button
@@ -184,8 +199,9 @@ onUnmounted(() => document.removeEventListener("keydown", onKeydown));
         </div>
         <div
           v-else-if="playlistSubmenuOpen && !menuPlaylists.length"
-          class="absolute left-full z-[310] min-w-[160px] rounded-2xl bg-surface px-3 py-2 text-xs text-on-surface-variant shadow-xl ring-1 ring-outline/20"
-          :style="{ top: submenuTopPx + 'px', marginLeft: '2px' }"
+          class="absolute z-[310] min-w-[160px] rounded-2xl bg-surface px-3 py-2 text-xs text-on-surface-variant shadow-xl ring-1 ring-outline/20"
+          :class="submenuOnLeft ? 'right-full mr-[2px]' : 'left-full ml-[2px]'"
+          :style="{ top: submenuTopPx + 'px' }"
         >
           No playlists yet.
         </div>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { ref } from "vue";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import { useProfilesStore } from "../../stores/profiles";
+import { useClampedMenuPosition } from "../../composables/useClampedMenuPosition";
 
 /**
  * The "Listening as …" badge's menu: every profile with a check on the active
@@ -9,8 +11,11 @@ import { useProfilesStore } from "../../stores/profiles";
  * (a fixed backdrop that eats click + contextmenu) rather than document-level
  * listeners, which is what makes it reliable inside the WKWebView shell.
  */
-defineProps<{ x: number; y: number }>();
+const props = defineProps<{ x: number; y: number }>();
 const emit = defineEmits<{ (e: "close"): void; (e: "open-settings"): void }>();
+
+const menuRef = ref<HTMLElement | null>(null);
+const { style: menuStyle } = useClampedMenuPosition(() => ({ x: props.x, y: props.y }), menuRef, () => true);
 
 const profilesStore = useProfilesStore();
 
@@ -28,8 +33,9 @@ function openSettings() {
 <template>
   <Teleport to="body">
     <div
+      ref="menuRef"
       class="fixed z-[300] min-w-[180px] rounded-lg border border-outline bg-surface-container py-1 shadow-xl"
-      :style="{ left: x + 'px', top: y + 'px' }"
+      :style="menuStyle"
       role="menu"
       aria-label="Listen as"
       @click.stop

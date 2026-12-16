@@ -14,6 +14,7 @@ import ArtistMosaic from "../shared/ArtistMosaic.vue";
 import TrackAlbumArt from "../shared/TrackAlbumArt.vue";
 import StarRating from "../shared/StarRating.vue";
 import TrackContextMenu from "../shared/TrackContextMenu.vue";
+import { useClampedMenuPosition } from "../../composables/useClampedMenuPosition";
 import EqualizerBars from "@shared/components/EqualizerBars.vue";
 import { isPlayingNow } from "../../state/playback";
 import type { AlbumGridItem } from "./AlbumGridView.vue";
@@ -124,6 +125,12 @@ type MenuTarget =
   | { kind: "album"; key: string; artist: string }
   | { kind: "artist"; name: string };
 const menu = ref<{ x: number; y: number; target: MenuTarget } | null>(null);
+const menuRef = ref<HTMLElement | null>(null);
+const { style: menuStyle } = useClampedMenuPosition(
+  () => ({ x: menu.value?.x ?? 0, y: menu.value?.y ?? 0 }),
+  menuRef,
+  () => menu.value !== null,
+);
 function openMenu(e: MouseEvent, target: MenuTarget) {
   menu.value = { x: e.clientX, y: e.clientY, target };
 }
@@ -299,8 +306,9 @@ function closeTrackMenu() {
     <Teleport to="body">
       <div
         v-if="menu"
+        ref="menuRef"
         class="fixed z-[400] min-w-[180px] rounded-2xl bg-surface py-1 shadow-xl ring-1 ring-outline/20"
-        :style="{ left: menu.x + 'px', top: menu.y + 'px' }"
+        :style="menuStyle"
         @click.stop
       >
         <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-error hover:bg-surface-container" @click="menuRemove">
