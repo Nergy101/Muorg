@@ -491,6 +491,20 @@ textarea:focus {
   border-radius: 0.5rem;
 }
 
+/* Inside a rounded, clipped track list (album view, recent search results)
+   the active first/last row must match the container's corner radius —
+   otherwise overflow-hidden cuts off the outline's corners. */
+.overflow-hidden.rounded-2xl > .playing-row-outline:first-child,
+.overflow-hidden.rounded-xl > .playing-row-outline:first-child {
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+.overflow-hidden.rounded-2xl > .playing-row-outline:last-child,
+.overflow-hidden.rounded-xl > .playing-row-outline:last-child {
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+}
+
 [data-theme="light"] .table-row-playing {
   background-color: rgba(163, 191, 120, 0.4) !important; /* distinct, softer olive for playing row */
 }
