@@ -51,6 +51,36 @@ module.exports = {
   clientModules: [require.resolve("./src/clientModules/orcLoader.js")],
 
   themeConfig: {
+    // Link-preview cards (Discord/Slack/Telegram/X/WhatsApp/iMessage…):
+    // without og:image the shared link renders as a plain text blob.
+    metadata: [
+      {
+        name: "description",
+        content:
+          "Muorg — the cross-platform music organizer for people who care about their metadata. Desktop (macOS/Windows/Linux), web, Android and a self-hostable server.",
+      },
+      { name: "og:type", content: "website" },
+      { name: "og:site_name", content: "Muorg" },
+      { name: "og:title", content: "Muorg — The Music Organizer from Hell" },
+      {
+        name: "og:description",
+        content:
+          "The cross-platform music organizer for people who care about their metadata. Desktop, web, Android and a self-hostable server.",
+      },
+      { name: "og:url", content: "https://docs.muorg.nergy.space/" },
+      { name: "og:image", content: "https://docs.muorg.nergy.space/img/og-image.jpg" },
+      { name: "og:image:width", content: "1200" },
+      { name: "og:image:height", content: "630" },
+      { name: "og:image:alt", content: "Muorg desktop app — dark theme home screen" },
+      { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:title", content: "Muorg — The Music Organizer from Hell" },
+      {
+        name: "twitter:description",
+        content:
+          "The cross-platform music organizer for people who care about their metadata.",
+      },
+      { name: "twitter:image", content: "https://docs.muorg.nergy.space/img/og-image.jpg" },
+    ],
     colorMode: {
       defaultMode: "dark",
       respectPrefersColorScheme: true,

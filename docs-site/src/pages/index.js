@@ -171,6 +171,7 @@ export default function Home() {
     <Layout
       title={`${siteConfig.title} — ${siteConfig.tagline}`}
       description="Muorg — a cross-platform music organizer. Desktop, server, web and Android clients for managing and playing your music library."
+      image="img/og-image.jpg"
     >
       <main>
         <Hero />
