@@ -8,16 +8,18 @@ description: Docs are versioned per release — see [Versioned docs](/docs/devel
 
 Muorg ships as tagged GitHub releases: `v*` for the server, web app and docs images, `desktop-v*` for the desktop app, and `android-v*` for Android. This page summarizes the notable changes per release, per component. Full details are on the [GitHub Releases page](https://github.com/Nergy101/Muorg/releases).
 
-## Server & web v5.x (latest: v5.4.0)
+## Server & web v5.x (latest: v5.4.1)
 
+- **v5.4.1** — Settings gets a "See my Wrapped so far" entry that jumps straight to the current year's Wrapped (patch for v5.4.0).
 - **v5.4.0** — year-end **Wrapped**: new `GET /api/stats/wrapped` endpoint computes a full year report (totals, top tracks/artists/albums/genres/release years, devices, first discoveries, streak, daily/weekly/hour/weekday stats, a weekday×hour heatmap, ratings and library activity) from the durable rollups, so it keeps answering after raw play history is pruned. The web client gets a Wrapped page at `/wrapped/{year}` (Settings → Wrapped) with a local-only fallback built from the device's own event log when no server is reachable; plays and ratings are now logged locally with a client event id and synced through the regular endpoints, which dedup on `client_event_id` so retries never double-count.
 - **v5.3.6** — dependency updates across client, web client, server and Android tooling.
 - **v5.1.1** — optional holiday (Christmas) theme, active between Dec 10 and Jan 10.
 - **v5.1.0** — **listening profiles**: optional per-profile play history and stats (NER-326), so everyone on a shared server keeps their listening stats separated; server-side stats/database updates and a regenerated OpenAPI spec.
 - **v5.0.x** — version alignment: server, web, desktop and Android all at 5.0.0 (the desktop redesign is below under [Desktop 5.0.x](#desktop-50x)).
 
-## Desktop 5.1.x – 5.4.x (latest: desktop-v5.4.0)
+## Desktop 5.1.x – 5.4.x (latest: desktop-v5.4.1)
 
+- **desktop-v5.4.1** — Settings top links get a "See my Wrapped so far" row (patch for desktop-v5.4.0).
 - **desktop-v5.4.0** — year-end **Wrapped** screen (Stats → Wrapped): the same combined report as the web client — totals, top lists, devices, discoveries, streak, daily/weekly/hour/weekday charts, a weekday×hour heatmap, ratings and library activity — with year navigation and a local-only mode when the sidecar/server is unreachable.
 - **desktop-v5.3.16** — album view: the active (playing) track's outline no longer gets its top/bottom corners clipped when the first or last track is selected; the outline now follows the track list's rounded corners.
 - **desktop-v5.3.15** — search results: the track rows' 3-dots button and right-click now actually open the track context menu (it was rendered in the wrong template branch, so it never appeared).
@@ -28,8 +30,9 @@ Muorg ships as tagged GitHub releases: `v*` for the server, web app and docs ima
 - **desktop-v5.3.7 – 5.3.12** — Linux aarch64 build added to the release pipeline, currently-playing track highlighted on the Queue view, album-style track rows in search results, quick-create playlist from the sidebar "+", mic/camera/screen-share disabled on Linux (WebKitGTK).
 - Per-build details on the [GitHub Releases page](https://github.com/Nergy101/Muorg/releases?q=desktop).
 
-## Android 5.x (latest: android-v5.2.0)
+## Android 5.x (latest: android-v5.2.1)
 
+- **android-v5.2.1** — the Settings Wrapped button is now labelled "Wrapped so far" (patch for android-v5.2.0).
 - **android-v5.2.0** — year-end **Wrapped** screen (Settings → Wrapped): the combined year report from the server with this device's unsynced events merged in, or a local-only report when no server is reachable; plays and ratings are logged locally with a client event id and synced with server-side dedup.
 - **android-v5.1.x** — listening profiles support, pairing with the [server & web v5.x](#server--web-v5x-latest-v540) releases.
 - **android-v5.0.0 / v5.0.1** — version alignment with the 5.x line; pairs with the [server & web v5.x](#server--web-v5x-latest-v540) releases, including listening profiles.
