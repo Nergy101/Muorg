@@ -16,6 +16,8 @@ export type ViewName =
   | "reports"
   | "stats"
   | "wrapped"
+  | "wrapped-top"
+  | "wrapped-calendar"
   | "settings"
   | "search"
   | "album"

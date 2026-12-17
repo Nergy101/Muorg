@@ -54,6 +54,20 @@
           </div>
         </div>
 
+        <!-- Year-end Wrapped reel entry -->
+        <button
+          type="button"
+          class="flex w-full items-center gap-3 rounded-2xl bg-surface-container p-4 text-left transition-colors hover:bg-surface-container-high"
+          @click="router.push({ name: 'wrapped', params: { year: new Date().getFullYear() } })"
+        >
+          <MageIcon name="chart-up" class="h-6 w-6 shrink-0 text-primary" />
+          <span class="min-w-0 flex-1">
+            <span class="block text-body-md text-on-surface">Wrapped {{ new Date().getFullYear() }}</span>
+            <span class="block truncate text-body-sm text-on-surface-variant">Your year in music — plays, top tracks, streaks and more</span>
+          </span>
+          <MageIcon name="chevron-right" class="h-5 w-5 shrink-0 text-on-surface-variant" />
+        </button>
+
         <!-- Listening (NER-325): fetched from play history, self-contained panel -->
         <ListeningStats />
 

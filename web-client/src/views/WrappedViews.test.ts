@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, nextTick } from "vue";
-import WrappedView from "./WrappedView.vue";
+import WrappedOverviewView from "./WrappedOverviewView.vue";
+import WrappedTopView from "./WrappedTopView.vue";
+import WrappedCalendarView from "./WrappedCalendarView.vue";
+import { useWrapped } from "../composables/useWrapped";
 import type { WrappedReport } from "@shared/api";
 
 const mocks = vi.hoisted(() => ({
@@ -11,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("vue-router", () => ({
   useRouter: () => ({ back: mocks.back, push: mocks.push }),
-  useRoute: () => ({ params: { year: String(new Date().getFullYear()) } }),
+  useRoute: () => ({ name: "wrapped", params: { year: String(new Date().getFullYear()) } }),
 }));
 vi.mock("../stores/wrappedLog", () => ({
   fetchCombinedWrapped: (...a: unknown[]) => mocks.fetchCombinedWrapped(...a),
@@ -52,10 +55,10 @@ function sampleReport(): WrappedReport {
   } as WrappedReport;
 }
 
-function renderView() {
+function renderView(component: unknown) {
   const root = document.createElement("div");
   document.body.append(root);
-  const app = createApp(WrappedView);
+  const app = createApp(component as never);
   app.mount(root);
   return {
     root,
@@ -66,61 +69,87 @@ function renderView() {
   };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks();
   mocks.fetchCombinedWrapped.mockResolvedValue({
     report: sampleReport(),
     source: "server",
     pendingCount: 0,
   });
+  // useWrapped keeps module-level state, so reload explicitly per test.
+  await useWrapped().load();
 });
 
-describe("WrappedView", () => {
-  it("renders totals, top tracks and streak from the report", async () => {
-    const view = renderView();
+describe("Wrapped reel screens", () => {
+  it("overview screen renders totals, streak and ratings", async () => {
+    const view = renderView(WrappedOverviewView);
     await nextTick();
     await nextTick();
     const text = view.root.textContent ?? "";
     expect(text).toContain(`Wrapped ${YEAR}`);
     expect(text).toContain("123"); // plays
     expect(text).toContain("5h 30m"); // listening time
-    expect(text).toContain("Blue in Green");
-    expect(text).toContain("Miles Davis");
     expect(text).toContain("6 days"); // streak
+    expect(text).toContain("4.5"); // average rating
     expect(mocks.fetchCombinedWrapped).toHaveBeenCalledWith(YEAR, undefined);
     view.unmount();
   });
 
-  it("shows the local-only banner when the report comes from the local log", async () => {
+  it("top screen renders top tracks, artists and devices", async () => {
+    const view = renderView(WrappedTopView);
+    await nextTick();
+    await nextTick();
+    const text = view.root.textContent ?? "";
+    expect(text).toContain("Blue in Green");
+    expect(text).toContain("Miles Davis");
+    expect(text).toContain("Kind of Blue");
+    expect(text).toContain("Studio PC");
+    view.unmount();
+  });
+
+  it("calendar screen renders the week strip and heatmap", async () => {
+    const view = renderView(WrappedCalendarView);
+    await nextTick();
+    await nextTick();
+    const text = view.root.textContent ?? "";
+    expect(text).toContain("The year, week by week");
+    expect(text).toContain("When you listen");
+    expect(text).toContain("By hour of day");
+    view.unmount();
+  });
+
+  it("clicking the reel advances to the next route", async () => {
+    const view = renderView(WrappedOverviewView);
+    await nextTick();
+    await nextTick();
+    (view.root.firstElementChild as HTMLElement).click();
+    expect(mocks.push).toHaveBeenCalledWith({ name: "wrapped-top", params: { year: YEAR } });
+    view.unmount();
+  });
+
+  it("progress segments jump to a screen and the local banner shows for local source", async () => {
     mocks.fetchCombinedWrapped.mockResolvedValue({
       report: sampleReport(),
       source: "local",
       pendingCount: 3,
     });
-    const view = renderView();
+    await useWrapped().load();
+    const view = renderView(WrappedOverviewView);
     await nextTick();
     await nextTick();
     expect(view.root.textContent).toContain("Local-only report");
+    view.root.querySelector<HTMLButtonElement>('button[aria-label="Go to Calendar"]')!.click();
+    expect(mocks.push).toHaveBeenCalledWith({ name: "wrapped-calendar", params: { year: YEAR } });
     view.unmount();
   });
 
   it("shows an error state when the fetch fails", async () => {
     mocks.fetchCombinedWrapped.mockRejectedValue(new Error("boom"));
-    const view = renderView();
+    await useWrapped().load();
+    const view = renderView(WrappedOverviewView);
     await nextTick();
     await nextTick();
     expect(view.root.textContent).toContain("Could not load the Wrapped report.");
-    view.unmount();
-  });
-
-  it("navigates years via the router and back button works", async () => {
-    const view = renderView();
-    await nextTick();
-    view.root.querySelector<HTMLButtonElement>('button[aria-label="Next year"]')!.click();
-    await nextTick();
-    expect(mocks.push).toHaveBeenCalledWith({ name: "wrapped", params: { year: YEAR + 1 } });
-    view.root.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click();
-    expect(mocks.back).toHaveBeenCalled();
     view.unmount();
   });
 });

@@ -24,7 +24,9 @@ import ReportDetailView from "./views/ReportDetailView.vue";
 import SmartTransformView from "./views/SmartTransformView.vue";
 import PathFormatsView from "./views/PathFormatsView.vue";
 import StatsView from "./views/StatsView.vue";
-import WrappedView from "./views/WrappedView.vue";
+import WrappedOverviewView from "./views/WrappedOverviewView.vue";
+import WrappedTopView from "./views/WrappedTopView.vue";
+import WrappedCalendarView from "./views/WrappedCalendarView.vue";
 import ErrorView from "./views/ErrorView.vue";
 
 /**
@@ -140,12 +142,27 @@ export const router = createRouter({
       meta: { depth: 1 },
     },
     { path: "/stats", name: "stats", component: StatsView, meta: { depth: 1 } },
-    // Year-end Wrapped reel; the year is an optional route param so past years
-    // deep-link (e.g. /wrapped/2026).
+    // Year-end Wrapped reel — three screens as separate routes that
+    // auto-advance like a story. The year is an optional route param so past
+    // years deep-link (e.g. /wrapped/2026/top).
     {
       path: "/wrapped/:year?",
       name: "wrapped",
-      component: WrappedView,
+      component: WrappedOverviewView,
+      props: true,
+      meta: { depth: 1 },
+    },
+    {
+      path: "/wrapped/:year?/top",
+      name: "wrapped-top",
+      component: WrappedTopView,
+      props: true,
+      meta: { depth: 1 },
+    },
+    {
+      path: "/wrapped/:year?/calendar",
+      name: "wrapped-calendar",
+      component: WrappedCalendarView,
       props: true,
       meta: { depth: 1 },
     },
