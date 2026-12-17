@@ -30,7 +30,7 @@ const { report, loading, error, topList } = useWrapped();
               <p class="truncate text-body-md text-on-surface">{{ t.title ?? `Track #${t.track_id}` }}</p>
               <p class="truncate text-body-sm text-on-surface-variant">{{ t.artist ?? "Unknown artist" }}</p>
             </div>
-            <span class="shrink-0 text-body-sm tabular-nums text-on-surface-variant">{{ fmtDuration(t.seconds) }}</span>
+            <span class="shrink-0 text-body-sm tabular-nums text-on-surface-variant">{{ fmtDuration(t.seconds) }} · {{ t.plays }} plays</span>
           </li>
         </ol>
       </section>

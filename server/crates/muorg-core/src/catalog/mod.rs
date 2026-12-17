@@ -25,7 +25,7 @@ pub use db::{
     load_recently_added, load_recently_played, load_recently_played_profile,
     load_roots, load_tracks, load_tracks_paginated, profile_exists, prune_play_history,
     record_play, record_play_event, record_play_profile, record_play_with_duration, record_track_backup,
-    refresh_play_history_rollup,
+    refresh_play_history_rollup, refresh_wrapped_rollups,
     remove_playlist_entry_by_id, remove_root, remove_tracks_from_playlist,
     rename_playlist, rename_profile, reorder_playlist_tracks, reorder_playlists, rescan_root,
     resolve_smart_playlist_track_ids, save_roots, scan_and_insert, search_tracks,

@@ -107,14 +107,28 @@ describe("Wrapped reel screens", () => {
     view.unmount();
   });
 
-  it("calendar screen renders the week strip and heatmap", async () => {
+  it("calendar screen renders the week strip, heatmap and axis labels", async () => {
     const view = renderView(WrappedCalendarView);
     await nextTick();
     await nextTick();
     const text = view.root.textContent ?? "";
     expect(text).toContain("The year, week by week");
+    expect(text).toContain("Daily listening");
     expect(text).toContain("When you listen");
     expect(text).toContain("By hour of day");
+    expect(text).toContain("By weekday");
+    // hour x-axis covers 0-23
+    for (const h of [0, 12, 23]) expect(text).toContain(String(h));
+    // month axis label for the June sample day
+    expect(text).toContain("Jun");
+    view.unmount();
+  });
+
+  it("overview screen renders the monthly chart", async () => {
+    const view = renderView(WrappedOverviewView);
+    await nextTick();
+    await nextTick();
+    expect(view.root.textContent).toContain("Listening by month");
     view.unmount();
   });
 

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import WrappedReel from "../components/WrappedReel.vue";
-import { fmtDate, fmtDuration, useWrapped } from "../composables/useWrapped";
+import { MONTH_LABELS, fmtDate, fmtDuration, useWrapped } from "../composables/useWrapped";
 
 /** Wrapped reel, screen 1 of 3: the headline numbers for the year. */
-const { report, loading, error, isLocal } = useWrapped();
+const { report, loading, error, isLocal, monthlyBars } = useWrapped();
 </script>
 
 <template>
@@ -46,6 +46,25 @@ const { report, loading, error, isLocal } = useWrapped();
           <p class="text-label-sm text-on-surface-variant">Artists</p>
         </div>
       </div>
+
+      <!-- Monthly listening -->
+      <section v-if="report.daily.length" class="mt-2 rounded-2xl bg-surface-container p-4">
+        <p class="mb-3 text-label-lg text-on-surface-variant">Listening by month</p>
+        <div class="flex h-20 items-stretch gap-1">
+          <div
+            v-for="b in monthlyBars"
+            :key="b.row.month"
+            class="flex h-full min-w-0 flex-1 flex-col justify-end gap-1"
+          >
+            <div
+              class="w-full rounded-sm bg-primary/70"
+              :style="{ height: `${b.pct}%` }"
+              :title="`${MONTH_LABELS[b.row.month]} — ${fmtDuration(b.row.listening_secs)}`"
+            />
+            <span class="text-center text-[9px] leading-3 text-on-surface-variant">{{ MONTH_LABELS[b.row.month][0] }}</span>
+          </div>
+        </div>
+      </section>
 
       <div class="mt-2 grid gap-2 sm:grid-cols-2">
         <section v-if="report.streak.longest_run_days > 0" class="rounded-2xl bg-surface-container p-4">

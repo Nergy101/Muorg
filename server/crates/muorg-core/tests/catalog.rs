@@ -867,6 +867,158 @@ fn refresh_rollup_backfills_estimates_from_the_catalog() {
 }
 
 #[test]
+fn refresh_wrapped_rollups_backfills_hour_weekday_and_entity_stats() {
+    // Plays recorded before the Wrapped rollups existed live only in
+    // play_history; the refresh must project them into the rollup tables.
+    let tc = TestCatalog::new();
+    let conn = tc.conn();
+    cat::save_roots(&conn, &["/music".to_string()]).unwrap();
+    let m = TrackMetadata {
+        title: Some("Old Track".to_string()),
+        artist: Some("Old Artist".to_string()),
+        album: Some("Old Album".to_string()),
+        genre: Some("Jazz".to_string()),
+        year: Some(1999),
+        duration_secs: Some(200),
+        ..TrackMetadata::default()
+    };
+    let id = insert_track(&conn, "/music", "/music/old.mp3", &m, None);
+
+    // Two plays at known local times, one with a reported duration, one NULL
+    // (estimated from the catalog duration), one with a device name.
+    let played_at: i64 = conn
+        .query_row("SELECT CAST(strftime('%s', 'now') AS INTEGER)", [], |r| r.get(0))
+        .unwrap();
+    for (offset, duration, device) in [(0, Some(120), Some("Living room")), (-3600, None, None)] {
+        conn.execute(
+            "INSERT INTO play_history (track_id, played_at, device_name, duration_played)
+             VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![id, played_at + offset, device, duration],
+        )
+        .unwrap();
+    }
+
+    cat::refresh_wrapped_rollups(&conn).unwrap();
+
+    // Hour-of-day rollup covers both plays, seconds = reported + estimate.
+    let (hour_plays, hour_secs): (i64, i64) = conn
+        .query_row(
+            "SELECT COALESCE(SUM(plays), 0), COALESCE(SUM(listening_secs), 0) FROM play_hour_year_profiles",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(hour_plays, 2);
+    assert_eq!(hour_secs, 320, "NULL duration falls back to the catalog estimate");
+
+    // The bucket for played_at itself matches the server-local weekday/hour.
+    let (want_wd, want_h): (i64, i64) = conn
+        .query_row(
+            "SELECT CAST(strftime('%w', ?1, 'unixepoch', 'localtime') AS INTEGER),
+                    CAST(strftime('%H', ?1, 'unixepoch', 'localtime') AS INTEGER)",
+            [played_at],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let (weekday, hour, bucket_secs): (i64, i64, i64) = conn
+        .query_row(
+            "SELECT weekday, hour, listening_secs FROM play_hour_year_profiles
+             WHERE weekday = ?1 AND hour = ?2",
+            [want_wd, want_h],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!((weekday, hour), (want_wd, want_h));
+    assert_eq!(bucket_secs, 120);
+
+    // The weekday axis of the same table sums to the same two plays.
+    let wd_sum: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(plays), 0) FROM (SELECT weekday, SUM(plays) AS plays FROM play_hour_year_profiles GROUP BY weekday)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(wd_sum, 2);
+
+    // Entity rollup: one row per entity the plays touch, seconds summed.
+    let artist: (i64, i64) = conn
+        .query_row(
+            "SELECT seconds, plays FROM play_rollup_entities WHERE entity_type = 'artist'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(artist, (320, 2));
+    let device: String = conn
+        .query_row(
+            "SELECT entity_key FROM play_rollup_entities WHERE entity_type = 'device' AND plays = 1 ORDER BY entity_key LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(device, "Living room");
+    let year_key: String = conn
+        .query_row(
+            "SELECT entity_key FROM play_rollup_entities WHERE entity_type = 'year'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(year_key, "1999");
+
+    // Daily + weekly profile rollups and discoveries got seeded too.
+    let daily_plays: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(plays), 0) FROM play_history_daily_profiles",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(daily_plays, 2);
+    let weekly_plays: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(plays), 0) FROM play_history_weekly_profiles",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(weekly_plays, 2);
+    let disc: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM discoveries WHERE entity_type = 'track'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(disc, 1);
+
+    // Re-running the backfill is idempotent — no double counting.
+    cat::refresh_wrapped_rollups(&conn).unwrap();
+    let again: (i64, i64) = conn
+        .query_row(
+            "SELECT COALESCE(SUM(plays), 0), COALESCE(SUM(listening_secs), 0) FROM play_hour_year_profiles",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(again, (2, 320));
+
+    // A play recorded after the feature (raw row + rollups) is not double
+    // counted by another refresh: the bucket is recomputed from raw rows.
+    cat::record_play_event(&conn, "/music/old.mp3", Some("Living room"), Some(60), 1, Some("evt-1")).unwrap();
+    cat::refresh_wrapped_rollups(&conn).unwrap();
+    let after: (i64, i64) = conn
+        .query_row(
+            "SELECT COALESCE(SUM(plays), 0), COALESCE(SUM(listening_secs), 0) FROM play_hour_year_profiles",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(after, (3, 380));
+}
+
+#[test]
 fn play_clock_buckets_by_local_hour() {
     let tc = TestCatalog::new();
     let conn = tc.conn();

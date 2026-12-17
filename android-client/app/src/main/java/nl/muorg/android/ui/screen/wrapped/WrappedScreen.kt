@@ -61,6 +61,27 @@ private fun formatDate(unixSecs: Long?): String {
 }
 
 private val WEEKDAY_LABELS = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+private val MONTH_LABELS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+private fun monthOf(unixSecs: Long): Int =
+    Calendar.getInstance().apply { timeInMillis = unixSecs * 1000 }.get(Calendar.MONTH)
+
+/**
+ * Bar labels for a day/week strip: full dates when there are few bars,
+ * otherwise the month name on the first bar of each month (the x-axis).
+ */
+private fun axisLabels(unixSecs: List<Long>, secs: List<Long>): List<Pair<String, Long>> {
+    if (unixSecs.size <= 24) return unixSecs.zip(secs).map { (u, s) -> formatDate(u) to s }
+    var prev = -1
+    return unixSecs.mapIndexed { i, u ->
+        val m = monthOf(u)
+        val label = if (m != prev) {
+            prev = m
+            MONTH_LABELS[m]
+        } else ""
+        label to secs[i]
+    }
+}
 
 @Composable
 private fun SectionTitle(text: String) {
@@ -159,11 +180,12 @@ private fun BarChart(
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
                     )
                 }
-                if (rows.size <= 24) {
+                if (rows.size <= 24 || label.isNotBlank()) {
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
                     )
                 }
             }
@@ -464,13 +486,22 @@ fun WrappedScreen(
                 if (report.daily.isNotEmpty()) {
                     item(key = "daily-title") { SectionTitle("Daily listening") }
                     item(key = "daily") {
-                        BarChart(report.daily.map { formatDate(it.dayUnix) to it.listeningSecs })
+                        BarChart(axisLabels(report.daily.map { it.dayUnix }, report.daily.map { it.listeningSecs }))
                     }
                 }
                 if (report.weekly.isNotEmpty()) {
                     item(key = "weekly-title") { SectionTitle("Weekly listening") }
                     item(key = "weekly") {
-                        BarChart(report.weekly.map { formatDate(it.weekUnix) to it.listeningSecs })
+                        BarChart(axisLabels(report.weekly.map { it.weekUnix }, report.weekly.map { it.listeningSecs }))
+                    }
+                }
+
+                if (report.daily.isNotEmpty()) {
+                    item(key = "monthly-title") { SectionTitle("Listening by month") }
+                    item(key = "monthly") {
+                        val secs = LongArray(12)
+                        for (d in report.daily) secs[monthOf(d.dayUnix)] += d.listeningSecs
+                        BarChart(MONTH_LABELS.mapIndexed { i, lbl -> lbl to secs[i] })
                     }
                 }
 

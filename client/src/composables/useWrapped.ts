@@ -43,6 +43,7 @@ async function load(): Promise<void> {
 }
 
 export const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+export const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function fmtDuration(secs: number): string {
   const h = Math.floor(secs / 3600);
@@ -91,8 +92,38 @@ export function useWrapped() {
       : "Server report";
   });
 
-  const dailyBars = computed(() => barRows(report.value?.daily ?? [], (r) => r.listening_secs));
-  const weeklyBars = computed(() => barRows(report.value?.weekly ?? [], (r) => r.listening_secs));
+  /** Client-local month of a unix-day/week bucket (server and client usually share a timezone). */
+  const monthOf = (unix: number): number => new Date(unix * 1000).getMonth();
+
+  /** Bar rows with a month label on the first bar of each month, for the x-axis. */
+  function withMonthAxis<T extends { day_unix?: number; week_unix?: number }>(
+    rows: { row: T; pct: number }[],
+    unix: (r: T) => number,
+  ): { row: T; pct: number; monthLabel: string }[] {
+    let prev = -1;
+    return rows.map((b) => {
+      const m = monthOf(unix(b.row));
+      const changed = m !== prev;
+      prev = m;
+      return { ...b, monthLabel: changed ? MONTH_LABELS[m] : "" };
+    });
+  }
+
+  const dailyBars = computed(() =>
+    withMonthAxis(barRows(report.value?.daily ?? [], (r) => r.listening_secs), (r) => r.day_unix),
+  );
+  const weeklyBars = computed(() =>
+    withMonthAxis(barRows(report.value?.weekly ?? [], (r) => r.listening_secs), (r) => r.week_unix),
+  );
+  /** Twelve month buckets for the year, for the overview chart. */
+  const monthlyBars = computed(() => {
+    const secs = new Array<number>(12).fill(0);
+    for (const d of report.value?.daily ?? []) secs[monthOf(d.day_unix)] += d.listening_secs;
+    return barRows(
+      Array.from({ length: 12 }, (_, month) => ({ month, listening_secs: secs[month] })),
+      (r) => r.listening_secs,
+    );
+  });
   const hourBars = computed(() => {
     const byHour = new Map((report.value?.hours ?? []).map((h) => [h.hour, h]));
     return barRows(
@@ -142,6 +173,7 @@ export function useWrapped() {
     maxYear: MAX_YEAR,
     dailyBars,
     weeklyBars,
+    monthlyBars,
     hourBars,
     weekdayBars,
     heatmap,

@@ -328,6 +328,10 @@ pub fn init_schema(conn: &rusqlite::Connection) -> Result<(), String> {
     // graph has a past before the table existed. Going forward, record_play
     // keeps the rollup per play; refresh_play_history_rollup() can re-run this.
     refresh_play_history_rollup(conn)?;
+    // Same for the Wrapped rollups (2027+): hour-of-day, weekday, heatmap and
+    // entity stats only existed from the feature on, so backfill them from the
+    // raw rows that are still around.
+    refresh_wrapped_rollups(conn)?;
     // File size at scan time, so suffix-based move detection can require it.
     if !schema_has_column(conn, "tracks", "file_size")? {
         conn.execute("ALTER TABLE tracks ADD COLUMN file_size INTEGER", [])
@@ -2135,6 +2139,92 @@ pub fn refresh_play_history_rollup(conn: &rusqlite::Connection) -> Result<(), St
          ON CONFLICT(day_unix) DO UPDATE SET
             plays = excluded.plays,
             listening_secs = excluded.listening_secs",
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// Seed the Wrapped rollups (2027+) from the rows that are still in
+/// `play_history`, so hour-of-day / weekday / heatmap / entity stats cover
+/// history recorded before those tables existed. Buckets whose raw rows were
+/// pruned keep their rollup totals (the SELECT produces no row for them, so
+/// the ON CONFLICT never fires); buckets with remaining rows are recomputed
+/// from those rows, which matches what record_play_event already accumulated
+/// — so re-running this is idempotent and never double-counts. Server-local
+/// time everywhere, same as record_play_event.
+pub fn refresh_wrapped_rollups(conn: &rusqlite::Connection) -> Result<(), String> {
+    conn.execute_batch(
+        "INSERT INTO play_history_daily_profiles (day_unix, profile_id, plays, listening_secs)
+         SELECT ph.played_at - (ph.played_at % 86400), ph.profile_id, COUNT(*),
+                COALESCE(SUM(COALESCE(ph.duration_played, t.duration_secs, 0)), 0)
+         FROM play_history ph JOIN tracks t ON t.id = ph.track_id
+         GROUP BY ph.played_at - (ph.played_at % 86400), ph.profile_id
+         ON CONFLICT(day_unix, profile_id) DO UPDATE SET
+            plays = excluded.plays,
+            listening_secs = excluded.listening_secs;
+
+         INSERT INTO play_history_weekly_profiles (week_unix, profile_id, plays, listening_secs)
+         SELECT ph.played_at - (ph.played_at % (7 * 86400)), ph.profile_id, COUNT(*),
+                COALESCE(SUM(COALESCE(ph.duration_played, t.duration_secs, 0)), 0)
+         FROM play_history ph JOIN tracks t ON t.id = ph.track_id
+         GROUP BY ph.played_at - (ph.played_at % (7 * 86400)), ph.profile_id
+         ON CONFLICT(week_unix, profile_id) DO UPDATE SET
+            plays = excluded.plays,
+            listening_secs = excluded.listening_secs;
+
+         INSERT INTO play_hour_year_profiles (year, profile_id, weekday, hour, plays, listening_secs)
+         SELECT CAST(strftime('%Y', ph.played_at, 'unixepoch', 'localtime') AS INTEGER),
+                ph.profile_id,
+                CAST(strftime('%w', ph.played_at, 'unixepoch', 'localtime') AS INTEGER),
+                CAST(strftime('%H', ph.played_at, 'unixepoch', 'localtime') AS INTEGER),
+                COUNT(*),
+                COALESCE(SUM(COALESCE(ph.duration_played, t.duration_secs, 0)), 0)
+         FROM play_history ph JOIN tracks t ON t.id = ph.track_id
+         GROUP BY 1, 2, 3, 4
+         ON CONFLICT(year, profile_id, weekday, hour) DO UPDATE SET
+            plays = excluded.plays,
+            listening_secs = excluded.listening_secs;
+
+         INSERT INTO play_rollup_entities (month_unix, profile_id, entity_type, entity_key, seconds, plays)
+         WITH base AS (
+             SELECT CAST(strftime('%s', ph.played_at, 'unixepoch', 'localtime', 'start of month', 'utc') AS INTEGER) AS month_unix,
+                    ph.profile_id,
+                    ph.played_at,
+                    COALESCE(ph.duration_played, t.duration_secs, 0) AS secs,
+                    t.id AS track_id, t.artist, t.album, t.genre, t.year, ph.device_name
+             FROM play_history ph JOIN tracks t ON t.id = ph.track_id
+         ),
+         ents AS (
+             SELECT month_unix, profile_id, 'track' AS entity_type, CAST(track_id AS TEXT) AS entity_key, played_at, secs FROM base
+             UNION ALL SELECT month_unix, profile_id, 'artist', artist, played_at, secs FROM base WHERE artist IS NOT NULL AND trim(artist) <> ''
+             UNION ALL SELECT month_unix, profile_id, 'album', album, played_at, secs FROM base WHERE album IS NOT NULL AND trim(album) <> ''
+             UNION ALL SELECT month_unix, profile_id, 'genre', genre, played_at, secs FROM base WHERE genre IS NOT NULL AND trim(genre) <> ''
+             UNION ALL SELECT month_unix, profile_id, 'year', CAST(year AS TEXT), played_at, secs FROM base WHERE year IS NOT NULL
+             UNION ALL SELECT month_unix, profile_id, 'device', CASE WHEN device_name IS NULL THEN 'unknown' ELSE device_name END, played_at, secs FROM base
+         )
+         SELECT month_unix, profile_id, entity_type, entity_key, SUM(secs), COUNT(*)
+         FROM ents
+         GROUP BY month_unix, profile_id, entity_type, entity_key
+         ON CONFLICT(month_unix, profile_id, entity_type, entity_key) DO UPDATE SET
+            seconds = excluded.seconds,
+            plays = excluded.plays;
+
+         INSERT OR IGNORE INTO discoveries (profile_id, entity_type, entity_key, first_played_at)
+         WITH base AS (
+             SELECT ph.profile_id, ph.played_at,
+                    t.id AS track_id, t.artist, t.album, t.genre, t.year, ph.device_name
+             FROM play_history ph JOIN tracks t ON t.id = ph.track_id
+         ),
+         ents AS (
+             SELECT profile_id, 'track' AS entity_type, CAST(track_id AS TEXT) AS entity_key, played_at FROM base
+             UNION ALL SELECT profile_id, 'artist', artist, played_at FROM base WHERE artist IS NOT NULL AND trim(artist) <> ''
+             UNION ALL SELECT profile_id, 'album', album, played_at FROM base WHERE album IS NOT NULL AND trim(album) <> ''
+             UNION ALL SELECT profile_id, 'genre', genre, played_at FROM base WHERE genre IS NOT NULL AND trim(genre) <> ''
+             UNION ALL SELECT profile_id, 'year', CAST(year AS TEXT), played_at FROM base WHERE year IS NOT NULL
+             UNION ALL SELECT profile_id, 'device', CASE WHEN device_name IS NULL THEN 'unknown' ELSE device_name END, played_at FROM base
+         )
+         SELECT profile_id, entity_type, entity_key, MIN(played_at)
+         FROM ents
+         GROUP BY profile_id, entity_type, entity_key",
     )
     .map_err(|e| e.to_string())
 }

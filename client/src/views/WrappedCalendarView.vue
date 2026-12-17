@@ -33,6 +33,15 @@ const { report, loading, error, dailyBars, weeklyBars, hourBars, weekdayBars, he
             :title="`Week of ${fmtDate(b.row.week_unix)} — ${fmtDuration(b.row.listening_secs)}`"
           />
         </div>
+        <div class="flex gap-px overflow-x-auto" aria-hidden="true">
+          <span
+            v-for="b in weeklyBars"
+            :key="`lbl-${b.row.week_unix}`"
+            class="relative min-w-[3px] flex-1 text-[9px] leading-3 text-on-surface-variant"
+          >
+            <span v-if="b.monthLabel" class="absolute left-0 top-0 whitespace-nowrap">{{ b.monthLabel }}</span>
+          </span>
+        </div>
       </section>
 
       <!-- Daily bars -->
@@ -46,6 +55,15 @@ const { report, loading, error, dailyBars, weeklyBars, hourBars, weekdayBars, he
             :style="{ height: `${b.pct}%` }"
             :title="`${fmtDate(b.row.day_unix)} — ${fmtDuration(b.row.listening_secs)}`"
           />
+        </div>
+        <div class="flex gap-px overflow-hidden" aria-hidden="true">
+          <span
+            v-for="b in dailyBars"
+            :key="`lbl-${b.row.day_unix}`"
+            class="relative min-w-0 flex-1 text-[9px] leading-3 text-on-surface-variant"
+          >
+            <span v-if="b.monthLabel" class="absolute left-0 top-0 whitespace-nowrap">{{ b.monthLabel }}</span>
+          </span>
         </div>
       </section>
 
@@ -87,6 +105,13 @@ const { report, loading, error, dailyBars, weeklyBars, hourBars, weekdayBars, he
               :style="{ height: `${b.pct}%` }"
               :title="`${b.row.hour}:00 — ${fmtDuration(b.row.listening_secs)}`"
             />
+          </div>
+          <div class="flex gap-px" aria-hidden="true">
+            <span
+              v-for="b in hourBars"
+              :key="`lbl-${b.row.hour}`"
+              class="min-w-0 flex-1 text-center text-[9px] leading-3 tabular-nums text-on-surface-variant"
+            >{{ b.row.hour }}</span>
           </div>
         </section>
         <section class="rounded-2xl bg-surface-container p-4">

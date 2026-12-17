@@ -9,8 +9,11 @@ import { useWrapped } from "../composables/useWrapped";
  * refresh), progress segments, and the reel behaviour — each screen
  * auto-advances to the next route after a few seconds, clicking (or →)
  * advances immediately, ← goes back, and the last screen loops to the
- * first. The timer pauses while the pointer hovers the card or the tab is
- * hidden.
+ * first. The timer pauses while the tab is hidden. It deliberately does NOT
+ * pause on pointer hover: with a desktop pointer resting over the window the
+ * reel never advanced. Arrow/space keys are captured on window before the
+ * app-level media shortcuts so they only drive the reel while a Wrapped
+ * screen is showing.
  */
 
 const props = defineProps<{
@@ -63,11 +66,19 @@ function restartTimer() {
 }
 
 function onKey(e: KeyboardEvent) {
+  const target = e.target as HTMLElement | null;
+  const isEditable =
+    !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+  if (isEditable) return;
   if (e.key === "ArrowRight" || e.key === " ") {
+    // Capture-phase + stopPropagation: keep the app-level space/arrow
+    // shortcuts (play/pause, seek) from firing while the reel is showing.
     e.preventDefault();
+    e.stopPropagation();
     go(props.step + 1);
   } else if (e.key === "ArrowLeft") {
     e.preventDefault();
+    e.stopPropagation();
     go(props.step - 1);
   }
 }
@@ -76,21 +87,15 @@ function onVisibility() {
   paused = document.hidden;
 }
 
-function onLeave() {
-  // Resume from the current position rather than restarting the screen.
-  paused = false;
-  startedAt = performance.now() - progress.value * ADVANCE_MS;
-}
-
 onMounted(() => {
   restartTimer();
-  window.addEventListener("keydown", onKey);
+  window.addEventListener("keydown", onKey, { capture: true });
   document.addEventListener("visibilitychange", onVisibility);
 });
 
 onBeforeUnmount(() => {
   cancelAnimationFrame(raf);
-  window.removeEventListener("keydown", onKey);
+  window.removeEventListener("keydown", onKey, { capture: true });
   document.removeEventListener("visibilitychange", onVisibility);
 });
 </script>
@@ -99,8 +104,6 @@ onBeforeUnmount(() => {
   <div
     class="absolute inset-0 flex flex-col overflow-hidden bg-background"
     @click="go(step + 1)"
-    @mouseenter="paused = true"
-    @mouseleave="onLeave"
   >
     <div class="flex h-14 shrink-0 items-center gap-1 px-2" @click.stop>
       <button
