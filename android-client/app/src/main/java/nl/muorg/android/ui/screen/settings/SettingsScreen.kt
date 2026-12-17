@@ -147,7 +147,14 @@ fun SettingsScreen(
                 Spacer(Modifier.width(6.dp))
                 Text("Statistics")
             }
-            Button(onClick = onOpenWrapped, modifier = Modifier.weight(1f)) {
+        }
+        // Wrapped gets its own row below Reports/Statistics.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+        ) {
+            Button(onClick = onOpenWrapped, modifier = Modifier.fillMaxWidth()) {
                 Icon(
                     painter = painterResource(mageIconRes("star-fill")),
                     contentDescription = null,

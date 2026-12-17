@@ -160,7 +160,9 @@ private fun BarChart(
         modifier = Modifier.fillMaxWidth().height(height + 16.dp).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        items(rows, key = { it.first }) { (label, secs) ->
+        // Keyed by index: axis labels repeat (most bars are ""), so the label
+        // itself cannot be the key.
+        itemsIndexed(rows) { _, (label, secs) ->
             Column(
                 modifier = Modifier.height(height + 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
