@@ -56,6 +56,7 @@ fun SettingsScreen(
     onSwitchConfigured: () -> Unit = {},
     onOpenReports: () -> Unit,
     onOpenStats: () -> Unit = {},
+    onOpenWrapped: () -> Unit = {},
     /** Deep-link target section (e.g. "profiles" from the profile switcher). */
     initialSection: String? = null,
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -145,6 +146,15 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text("Statistics")
+            }
+            Button(onClick = onOpenWrapped, modifier = Modifier.weight(1f)) {
+                Icon(
+                    painter = painterResource(mageIconRes("star-fill")),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Wrapped")
             }
         }
 

@@ -21,6 +21,7 @@ import nl.muorg.android.data.db.OfflineTrackDao
 import nl.muorg.android.data.preferences.AppPreferences
 import nl.muorg.android.data.preferences.SearchHistoryManager
 import nl.muorg.android.data.preferences.SearchResultsHistoryManager
+import nl.muorg.android.data.WrappedLog
 import nl.muorg.android.data.repository.LibraryRepository
 import nl.muorg.android.data.repository.OfflineSyncScheduler
 import nl.muorg.android.data.repository.PlaylistRepository
@@ -117,8 +118,8 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideLibraryRepository(api: MuorgApi): LibraryRepository =
-        LibraryRepository(api)
+    fun provideLibraryRepository(api: MuorgApi, wrappedLog: WrappedLog): LibraryRepository =
+        LibraryRepository(api, wrappedLog)
 
     @Provides
     @Singleton

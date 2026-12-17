@@ -158,13 +158,13 @@ class WrappedLog @Inject constructor(
             }.getOrNull()
             if (report != null) syncPendingEvents()
         }
-        if (report == null) {
-            return CombinedWrapped(localOnlyReport(year, local), "local", local.size)
-        }
+        // `report` is assigned inside a lambda above, so it cannot be smart-cast;
+        // bind the non-null value to a val instead.
+        val base = report ?: return CombinedWrapped(localOnlyReport(year, local), "local", local.size)
         // Merge this device's unsynced events into the time-based sections.
         // Top lists and discoveries stay server-side: merging them needs
         // catalog metadata the report does not carry.
-        var r = report
+        var r = base
         for (ev in local) {
             r = if (ev.type == "play") mergePlay(r, ev) else mergeRating(r, ev)
         }

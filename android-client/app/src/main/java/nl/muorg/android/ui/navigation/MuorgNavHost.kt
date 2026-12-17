@@ -44,6 +44,7 @@ import nl.muorg.android.ui.screen.scanning.ScanningScreen
 import nl.muorg.android.ui.screen.switching.SwitchingScreen
 import nl.muorg.android.ui.screen.settings.SettingsScreen
 import nl.muorg.android.ui.screen.welcome.WelcomeScreen
+import nl.muorg.android.ui.screen.wrapped.WrappedScreen
 
 /**
  * One sheet-style transition for every route: the new page rises over the old.
@@ -413,11 +414,18 @@ fun MuorgNavHost(
                 onSwitchConfigured = { navController.navigate(Screen.Switching.route) },
                 onOpenReports = { navController.navigate(Screen.Reports.route) },
                 onOpenStats = { navController.navigate(Screen.Stats.route) },
+                onOpenWrapped = { navController.navigate(Screen.Wrapped.route) },
             )
         }
 
         composable(Screen.Stats.route) {
             StatsScreen(
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(Screen.Wrapped.route) {
+            WrappedScreen(
                 onBack = { navController.popBackStack() },
             )
         }

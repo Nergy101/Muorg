@@ -136,6 +136,8 @@ sealed class Screen(val route: String) {
     }
     object Reports : Screen("reports")
     object Stats : Screen("stats")
+    /** Year-end Wrapped reel; the year is chosen inside the screen. */
+    object Wrapped : Screen("wrapped")
     object ReportDetail : Screen("reports/{kind}") {
         fun createRoute(kind: nl.muorg.android.util.LibraryReports.Kind) = "reports/${kind.name}"
     }

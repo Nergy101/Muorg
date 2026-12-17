@@ -52,7 +52,7 @@ class LibraryRepositoryPagingTest {
     private fun repo(configure: MuorgApi.() -> Unit): LibraryRepository {
         val api = mockk<MuorgApi>()
         api.configure()
-        return LibraryRepository(api)
+        return LibraryRepository(api, mockk(relaxed = true))
     }
 
     @Test
@@ -139,7 +139,7 @@ class LibraryRepositoryPagingTest {
             calls++
             pageOf(0L until 10L, 10)
         }
-        val repository = LibraryRepository(api)
+        val repository = LibraryRepository(api, mockk(relaxed = true))
 
         repository.getAllTracks().getOrThrow()
         repository.getAllTracks().getOrThrow()
@@ -149,7 +149,7 @@ class LibraryRepositoryPagingTest {
 
     @Test
     fun `groups tracks into albums by album artist`() {
-        val repository = LibraryRepository(mockk())
+        val repository = LibraryRepository(mockk(), mockk(relaxed = true))
         val tracks = listOf(
             wireTrack(1).copy(album = "Campfire", albumArtist = "Boards", trackNumber = 2),
             wireTrack(2).copy(album = "Campfire", albumArtist = "Boards", trackNumber = 1),
@@ -173,7 +173,7 @@ class LibraryRepositoryMetadataToolsTest {
     private fun repo(configure: MuorgApi.() -> Unit): LibraryRepository {
         val api = mockk<MuorgApi>()
         api.configure()
-        return LibraryRepository(api)
+        return LibraryRepository(api, mockk(relaxed = true))
     }
 
     private fun candidate(confidence: Double, title: String) = MatchCandidate(
@@ -266,7 +266,7 @@ class LibraryRepositoryMetadataToolsTest {
             Response.success(emptyList(), Headers.headersOf("X-Total-Count", "0"))
         }
         coEvery { api.restoreBackup(1L) } returns Response.success(OkResponse(ok = true))
-        val repository = LibraryRepository(api)
+        val repository = LibraryRepository(api, mockk(relaxed = true))
 
         repository.getAllTracks().getOrThrow()
         repository.restoreFromBackup(1).getOrThrow()
@@ -290,7 +290,7 @@ class LibraryRepositoryMetadataToolsTest {
         coEvery { api.getTracks(0, 500) } returns
             Response.success(emptyList(), Headers.headersOf("X-Total-Count", "0"))
         coEvery { api.renameFile(1L, any()) } returns Response.success(OkResponse(ok = true))
-        val repository = LibraryRepository(api)
+        val repository = LibraryRepository(api, mockk(relaxed = true))
 
         repository.renameTrackFile(1, "/music/renamed.mp3").getOrThrow()
 
