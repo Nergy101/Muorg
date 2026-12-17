@@ -384,6 +384,9 @@ pub async fn patch_metadata(
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct RatingBody {
     pub rating: Option<i64>,
+    /// Id of the event on the client that sent the rating (Wrapped sync).
+    /// Re-sending an already-recorded id does not add a second history row.
+    pub client_event_id: Option<String>,
 }
 
 // POST /api/tracks/:id/rating
@@ -408,7 +411,7 @@ pub async fn set_rating(
 ) -> Result<Json<OkResponse>, ApiError> {
     let track_path = resolve_track(&state, id)?;
     let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
-    muorg_core::catalog::set_track_rating(&conn, &track_path, body.rating)?;
+    muorg_core::catalog::set_track_rating_event(&conn, &track_path, body.rating, body.client_event_id.as_deref())?;
     Ok(Json(OkResponse::new()))
 }
 
@@ -423,6 +426,9 @@ pub struct RecordPlayBody {
     /// Profile the play is attributed to (NER-326). Omitted or unknown ids
     /// fall back to the default profile.
     pub profile_id: Option<i64>,
+    /// Id of the event on the client that reported the play (Wrapped sync).
+    /// Re-sending an already-recorded id is a no-op, so sync retries are safe.
+    pub client_event_id: Option<String>,
 }
 
 // POST /api/tracks/:id/play
@@ -452,13 +458,15 @@ pub async fn record_play(
     let device_name = record.as_ref().and_then(|b| b.device_name.clone());
     let duration_secs = record.as_ref().and_then(|b| b.duration_secs);
     let profile_id = record.as_ref().and_then(|b| b.profile_id).unwrap_or(1);
+    let client_event_id = record.as_ref().and_then(|b| b.client_event_id.clone());
     let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
-    muorg_core::catalog::record_play_profile(
+    muorg_core::catalog::record_play_event(
         &conn,
         &track_path,
         device_name.as_deref(),
         duration_secs,
         profile_id,
+        client_event_id.as_deref(),
     )?;
     Ok(Json(OkResponse::new()))
 }

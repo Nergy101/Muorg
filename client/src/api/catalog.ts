@@ -174,15 +174,20 @@ export function patchMetadataBatch(
   return api.patchMetadataBatch(items.map(({ id, update }) => ({ id, ...update })));
 }
 
-export async function recordPlay(trackId: number, deviceName?: string): Promise<void> {
-  await api.recordPlay(trackId, deviceName);
+export async function recordPlay(
+  trackId: number,
+  deviceName?: string,
+  clientEventId?: string,
+): Promise<void> {
+  await api.recordPlay(trackId, deviceName, undefined, undefined, clientEventId);
 }
 
 export async function setRating(
   trackId: number,
   rating: number | null,
+  clientEventId?: string,
 ): Promise<void> {
-  await api.setRating(trackId, rating);
+  await api.setRating(trackId, rating, clientEventId);
 }
 
 export function issueStreamToken(trackId: number): Promise<string> {

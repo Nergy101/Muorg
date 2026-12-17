@@ -5,6 +5,7 @@ import type { MissingMetadataField, SortableColumn } from "./settings";
 import { MOCK_ROOTS, MOCK_TRACKS } from "../mockTracks";
 import { playFuture, playHistory } from "../state/playback";
 import * as api from "../api/catalog";
+import { logPlay, logRating, syncPendingEvents } from "./wrappedLog";
 
 export type { CoverInfo } from "../api/catalog";
 import type { CoverInfo } from "../api/catalog";
@@ -648,7 +649,8 @@ export const useCatalogStore = defineStore("catalog", {
       if (entry.kind === "rating") {
         // Rating-only entries restore the DB rating; no file tags are touched.
         for (const snap of entry.snapshots) {
-          await api.setRating(snap.trackId, snap.rating);
+          const eventId = logRating(snap.trackId, snap.rating);
+          await api.setRating(snap.trackId, snap.rating, eventId);
         }
         await this.loadTracks();
         return;
@@ -832,8 +834,12 @@ export const useCatalogStore = defineStore("catalog", {
           : t,
       );
       try {
-        // Q19: attribute the play to this device's name in the server's play history.
-        await api.recordPlay(id, useSettingsStore().deviceName);
+        // Q19: attribute the play to this device's name in the server's play
+        // history. Wrapped: logged locally first; the event id makes the
+        // server dedup replays.
+        const eventId = logPlay(id, { deviceName: useSettingsStore().deviceName });
+        await api.recordPlay(id, useSettingsStore().deviceName, eventId);
+        void syncPendingEvents();
       } catch {
         // Non-critical; ignore errors silently.
       }
@@ -849,8 +855,11 @@ export const useCatalogStore = defineStore("catalog", {
       for (const path of paths) {
         const id = this._trackIdByPath(path);
         if (id == null) continue;
-        await api.setRating(id, rating);
+        // Wrapped: log locally with an event id; the server dedups replays.
+        const eventId = logRating(id, rating);
+        await api.setRating(id, rating, eventId);
       }
+      void syncPendingEvents();
     },
     toggleSelection(id: number) {
       const i = this.selectedTrackIds.indexOf(id);

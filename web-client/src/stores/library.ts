@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { recordUndoable } from "../composables/useUndo";
 import { showToast } from "../composables/useToast";
 import { useSettingsStore } from "./settings";
+import { logRating, syncPendingEvents } from "./wrappedLog";
 import type { CatalogTrack, LibraryStats, AlbumGridItem } from "../types";
 
 const MAX_COVER_CONCURRENT = 8;
@@ -414,10 +415,13 @@ export const useLibraryStore = defineStore("library", () => {
     const apply = async (target: (id: number) => number | null): Promise<void> => {
       for (const id of before.keys()) {
         const value = target(id);
-        await api.setRating(id, value);
+        // Wrapped: log locally with an event id; the server dedups replays.
+        const eventId = logRating(id, value);
+        await api.setRating(id, value, eventId);
         applyTrackUpdate(id, { rating: value });
       }
     };
+    void syncPendingEvents();
     try {
       await apply(() => rating);
     } catch (e) {

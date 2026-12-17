@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { computed, ref, watch, watchEffect } from "vue";
 import { getMetadata, issueStreamTokenInfo, recordPlay } from "../api/catalog";
+import { logPlay, syncPendingEvents } from "./wrappedLog";
 import type { TrackMetadata } from "../api/catalog";
 import { api, streamUrl } from "../api/client";
 import type { StreamTokenInfo } from "@shared/api";
@@ -1459,11 +1460,19 @@ export const usePlayerStore = defineStore("player", () => {
     // feature is on (2+ profiles). Single-profile servers keep the exact
     // same two-argument call as before.
     const profilesStore = useProfilesStore();
+    // Wrapped: log locally first (works offline/local-only), then sync with
+    // the event id so the server dedups; the plain server call stays as the
+    // immediate path when already connected.
+    const eventId = logPlay(t.id, {
+      deviceName: settings.deviceName,
+      profileId: profilesStore.activeProfile?.id,
+    });
     if (profilesStore.enabled) {
-      void recordPlay(t.id, settings.deviceName, undefined, profilesStore.activeProfile?.id);
+      void recordPlay(t.id, settings.deviceName, undefined, profilesStore.activeProfile?.id, eventId);
     } else {
-      void recordPlay(t.id, settings.deviceName);
+      void recordPlay(t.id, settings.deviceName, undefined, undefined, eventId);
     }
+    void syncPendingEvents();
   });
 
   // --- Session persistence (queue, modes, position) across reloads ---

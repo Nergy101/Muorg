@@ -1,4 +1,11 @@
 mod db;
+mod wrapped;
+
+pub use wrapped::{
+    get_wrapped_report, WrappedDay, WrappedDiscoveries, WrappedEntityStat, WrappedHeatCell,
+    WrappedHourBucket, WrappedRatings, WrappedReport, WrappedStreak, WrappedTopTrack,
+    WrappedTotals, WrappedWeek, WrappedWeekdayBucket,
+};
 
 pub use db::{
     add_tracks_to_playlist, batch_update_track_metadata, compute_content_hash,
@@ -17,13 +24,13 @@ pub use db::{
     list_profiles, load_most_played, load_most_played_profile, load_playlists,
     load_recently_added, load_recently_played, load_recently_played_profile,
     load_roots, load_tracks, load_tracks_paginated, profile_exists, prune_play_history,
-    record_play, record_play_profile, record_play_with_duration, record_track_backup,
+    record_play, record_play_event, record_play_profile, record_play_with_duration, record_track_backup,
     refresh_play_history_rollup,
     remove_playlist_entry_by_id, remove_root, remove_tracks_from_playlist,
     rename_playlist, rename_profile, reorder_playlist_tracks, reorder_playlists, rescan_root,
     resolve_smart_playlist_track_ids, save_roots, scan_and_insert, search_tracks,
     set_playlist_icon, set_playlist_pins, set_smart_playlist_rules, set_track_content_hash,
-    set_track_rating, sweep_missing_tracks, tracks_missing_content_hash, update_track_hash,
+    set_track_rating, set_track_rating_event, sweep_missing_tracks, tracks_missing_content_hash, update_track_hash,
     get_play_timeline, get_play_timeline_profile, update_track_metadata, update_track_mtime,
     update_track_path, CatalogTrack, ClockBucket, LibraryStats, ListeningSummary, ListeningWeek,
     PlayEvent, Playlist, PlaylistTrackEntry, Profile,

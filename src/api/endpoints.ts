@@ -239,6 +239,19 @@ export function createApi(t: Transport) {
       );
     },
 
+    /**
+     * Year-end "Wrapped" report for one year, computed from the durable
+     * rollups so it keeps answering after raw play history is pruned.
+     */
+    async getWrapped(year: number, profiles?: number[]) {
+      return unwrap(
+        await client.GET("/api/stats/wrapped", {
+          params: { query: { year, profiles: profilesParam(profiles) } },
+        }),
+        "/api/stats/wrapped",
+      );
+    },
+
     // ------------------------------------------------------------- tracks ---
 
     /** Bytes, not JSON — goes straight through the transport. */
@@ -286,11 +299,13 @@ export function createApi(t: Transport) {
       );
     },
 
-    async setRating(trackId: number, rating: number | null) {
+    async setRating(trackId: number, rating: number | null, clientEventId?: string) {
+      const body: { rating: number | null; client_event_id?: string } = { rating };
+      if (clientEventId != null) body.client_event_id = clientEventId;
       return unwrap(
         await client.POST("/api/tracks/{id}/rating", {
           params: { path: { id: trackId } },
-          body: { rating },
+          body,
         }),
         "/api/tracks/{id}/rating",
       );
@@ -307,11 +322,13 @@ export function createApi(t: Transport) {
       deviceName?: string,
       durationSecs?: number,
       profileId?: number,
+      clientEventId?: string,
     ) {
       const body: RecordPlayBody = {};
       if (deviceName != null) body.device_name = deviceName;
       if (durationSecs != null) body.duration_secs = durationSecs;
       if (profileId != null) body.profile_id = profileId;
+      if (clientEventId != null) body.client_event_id = clientEventId;
       return unwrap(
         await client.POST("/api/tracks/{id}/play", {
           params: { path: { id: trackId } },

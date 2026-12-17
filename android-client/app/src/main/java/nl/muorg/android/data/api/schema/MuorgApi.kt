@@ -556,6 +556,18 @@ interface MuorgApi {
         @Query("profiles") profiles: String? = null,
     ): Response<List<TopTrackStat>>
 
+    /**
+     * Year-end "Wrapped" report for one year, computed from the durable rollups
+     * so it keeps answering long after raw play history is pruned.
+     *
+     * `GET /api/stats/wrapped`
+     */
+    @GET("api/stats/wrapped")
+    suspend fun getWrapped(
+        @Query("year") year: Long,
+        @Query("profiles") profiles: String? = null,
+    ): Response<WrappedReport>
+
     /** `GET /api/tracks` */
     @GET("api/tracks")
     suspend fun getTracks(

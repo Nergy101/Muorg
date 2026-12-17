@@ -18,7 +18,7 @@ use crate::routes::ApiError;
 use crate::state::AppState;
 use muorg_core::catalog::{
     ClockBucket, ListeningSummary, ListeningWeek, PlayEvent, TopAlbumStat, TopArtistStat,
-    TopTrackStat,
+    TopTrackStat, WrappedReport,
 };
 
 #[derive(Deserialize, Default, utoipa::IntoParams)]
@@ -43,6 +43,14 @@ pub struct TopQuery {
 pub struct WeeksQuery {
     /// Weeks to cover, oldest bucket first. Default 12.
     pub weeks: Option<i64>,
+    /// Comma-separated profile ids (NER-326). Absent or empty covers all.
+    pub profiles: Option<String>,
+}
+
+#[derive(Deserialize, utoipa::IntoParams)]
+pub struct WrappedQuery {
+    /// The year to report on, e.g. 2027. Clamped to 1970..=next year.
+    pub year: i64,
     /// Comma-separated profile ids (NER-326). Absent or empty covers all.
     pub profiles: Option<String>,
 }
@@ -251,6 +259,32 @@ pub async fn get_play_timeline(
     Ok(Json(muorg_core::catalog::get_play_timeline_profile(
         &conn,
         params.days.unwrap_or(30),
+        profiles.as_deref(),
+    )?))
+}
+
+/// Year-end "Wrapped" report for one year, computed from the durable rollups
+/// so it keeps answering long after raw play history is pruned.
+#[utoipa::path(
+    get,
+    path = "/api/stats/wrapped",
+    tag = "Catalog / Stats",
+    params(WrappedQuery),
+    responses(
+        (status = 200, description = "The Wrapped report for the year", body = WrappedReport),
+        (status = 401, description = "Missing or invalid API key", body = ErrorResponse),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn get_wrapped(
+    State(state): State<Arc<AppState>>,
+    Query(params): Query<WrappedQuery>,
+) -> Result<Json<WrappedReport>, ApiError> {
+    let profiles = parse_profiles(params.profiles.as_deref())?;
+    let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
+    Ok(Json(muorg_core::catalog::get_wrapped_report(
+        &conn,
+        params.year,
         profiles.as_deref(),
     )?))
 }

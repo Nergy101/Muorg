@@ -873,6 +873,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stats/wrapped": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Year-end "Wrapped" report for one year, computed from the durable rollups
+         *     so it keeps answering long after raw play history is pruned.
+         */
+        get: operations["get_wrapped"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tracks": {
         parameters: {
             query?: never;
@@ -1597,10 +1617,20 @@ export interface components {
             name: string;
         };
         RatingBody: {
+            /**
+             * @description Id of the event on the client that sent the rating (Wrapped sync).
+             *     Re-sending an already-recorded id does not add a second history row.
+             */
+            client_event_id?: string | null;
             /** Format: int64 */
             rating?: number | null;
         };
         RecordPlayBody: {
+            /**
+             * @description Id of the event on the client that reported the play (Wrapped sync).
+             *     Re-sending an already-recorded id is a no-op, so sync retries are safe.
+             */
+            client_event_id?: string | null;
             /** @description Optional per-device name the play is attributed to in play history. */
             device_name?: string | null;
             /**
@@ -1794,6 +1824,150 @@ export interface components {
             /** Format: float */
             level: number;
         };
+        /** @description One day of the year with listening in it. */
+        WrappedDay: {
+            /** Format: int64 */
+            day_unix: number;
+            /** Format: int64 */
+            listening_secs: number;
+            /** Format: int64 */
+            plays: number;
+        };
+        /** @description Entities first played inside the year ("new to you"). */
+        WrappedDiscoveries: {
+            albums: string[];
+            artists: string[];
+            genres: string[];
+            /** Format: int64 */
+            track_count: number;
+        };
+        /**
+         * @description One ranked entry for a non-track entity (artist, album, genre, release
+         *     year, device). `key` is the entity name, the year as a string, or the
+         *     device name.
+         */
+        WrappedEntityStat: {
+            key: string;
+            /** Format: int64 */
+            plays: number;
+            /** Format: int64 */
+            seconds: number;
+        };
+        /** @description One cell of the weekday×hour heatmap, server-local. */
+        WrappedHeatCell: {
+            /** Format: int64 */
+            hour: number;
+            /** Format: int64 */
+            listening_secs: number;
+            /** Format: int64 */
+            weekday: number;
+        };
+        /** @description Plays and seconds per hour of day (0–23, server-local) for the year. */
+        WrappedHourBucket: {
+            /** Format: int64 */
+            hour: number;
+            /** Format: int64 */
+            listening_secs: number;
+            /** Format: int64 */
+            plays: number;
+        };
+        /** @description Rating activity for the year (library-global, not per profile). */
+        WrappedRatings: {
+            /**
+             * Format: double
+             * @description Average of the non-NULL ratings given in the year.
+             */
+            average_rating?: number | null;
+            /**
+             * Format: int64
+             * @description Rating events in the year, including clears.
+             */
+            events: number;
+            /** Format: int64 */
+            five_stars: number;
+        };
+        /** @description The full year-end report for one year. */
+        WrappedReport: {
+            /** @description Days with plays, oldest first — the daily calendar heatmap. */
+            daily: components["schemas"]["WrappedDay"][];
+            devices: components["schemas"]["WrappedEntityStat"][];
+            discoveries: components["schemas"]["WrappedDiscoveries"];
+            heatmap: components["schemas"]["WrappedHeatCell"][];
+            hours: components["schemas"]["WrappedHourBucket"][];
+            /** Format: int64 */
+            playlists_created: number;
+            ratings: components["schemas"]["WrappedRatings"];
+            /** Format: int64 */
+            songs_added_to_playlists: number;
+            streak: components["schemas"]["WrappedStreak"];
+            top_albums: components["schemas"]["WrappedEntityStat"][];
+            top_artists: components["schemas"]["WrappedEntityStat"][];
+            top_genres: components["schemas"]["WrappedEntityStat"][];
+            top_tracks: components["schemas"]["WrappedTopTrack"][];
+            top_years: components["schemas"]["WrappedEntityStat"][];
+            totals: components["schemas"]["WrappedTotals"];
+            /** Format: int64 */
+            tracks_added_to_library: number;
+            weekdays: components["schemas"]["WrappedWeekdayBucket"][];
+            /** @description Weeks with plays, oldest first — the year week-calendar heatmap. */
+            weekly: components["schemas"]["WrappedWeek"][];
+            /** Format: int64 */
+            year: number;
+        };
+        /** @description Streak and peak-day facts for the year. */
+        WrappedStreak: {
+            /** Format: int64 */
+            best_day_secs: number;
+            /** Format: int64 */
+            best_day_unix?: number | null;
+            /**
+             * Format: int64
+             * @description Longest run of consecutive days with at least one play.
+             */
+            longest_run_days: number;
+        };
+        /** @description One ranked track, resolved to its catalog title and artist. */
+        WrappedTopTrack: {
+            artist?: string | null;
+            /** Format: int64 */
+            plays: number;
+            /** Format: int64 */
+            seconds: number;
+            title?: string | null;
+            /** Format: int64 */
+            track_id: number;
+        };
+        /** @description Listening totals for the year. */
+        WrappedTotals: {
+            /** Format: int64 */
+            distinct_albums: number;
+            /** Format: int64 */
+            distinct_artists: number;
+            /** Format: int64 */
+            distinct_tracks: number;
+            /** Format: int64 */
+            listening_secs: number;
+            /** Format: int64 */
+            plays: number;
+        };
+        /** @description One (epoch-aligned) week of the year with listening in it. */
+        WrappedWeek: {
+            /** Format: int64 */
+            listening_secs: number;
+            /** Format: int64 */
+            plays: number;
+            /** Format: int64 */
+            week_unix: number;
+        };
+        /** @description Plays and seconds per weekday (0 = Sunday … 6 = Saturday, server-local). */
+        WrappedWeekdayBucket: {
+            /** Format: int64 */
+            listening_secs: number;
+            /** Format: int64 */
+            plays: number;
+            /** Format: int64 */
+            weekday: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -1862,6 +2036,18 @@ export type SchemaTrackMetadata = components['schemas']['TrackMetadata'];
 export type SchemaUpdateBody = components['schemas']['UpdateBody'];
 export type SchemaUpdateStatusResponse = components['schemas']['UpdateStatusResponse'];
 export type SchemaVolumeBody = components['schemas']['VolumeBody'];
+export type SchemaWrappedDay = components['schemas']['WrappedDay'];
+export type SchemaWrappedDiscoveries = components['schemas']['WrappedDiscoveries'];
+export type SchemaWrappedEntityStat = components['schemas']['WrappedEntityStat'];
+export type SchemaWrappedHeatCell = components['schemas']['WrappedHeatCell'];
+export type SchemaWrappedHourBucket = components['schemas']['WrappedHourBucket'];
+export type SchemaWrappedRatings = components['schemas']['WrappedRatings'];
+export type SchemaWrappedReport = components['schemas']['WrappedReport'];
+export type SchemaWrappedStreak = components['schemas']['WrappedStreak'];
+export type SchemaWrappedTopTrack = components['schemas']['WrappedTopTrack'];
+export type SchemaWrappedTotals = components['schemas']['WrappedTotals'];
+export type SchemaWrappedWeek = components['schemas']['WrappedWeek'];
+export type SchemaWrappedWeekdayBucket = components['schemas']['WrappedWeekdayBucket'];
 export type $defs = Record<string, never>;
 export interface operations {
     get_backup_directory: {
@@ -3771,6 +3957,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TopTrackStat"][];
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_wrapped: {
+        parameters: {
+            query: {
+                /** @description Comma-separated profile ids (NER-326). Absent or empty covers all. */
+                profiles?: string | null;
+                /** @description The year to report on, e.g. 2027. Clamped to 1970..=next year. */
+                year: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Wrapped report for the year */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WrappedReport"];
                 };
             };
             /** @description Missing or invalid API key */

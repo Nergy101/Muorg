@@ -99,6 +99,7 @@ pub fn build_router(state: Arc<AppState>, allowed_origins: &[String]) -> Router 
         .route("/api/stats/listening-time", get(routes::stats::get_listening_time))
         .route("/api/stats/clock", get(routes::stats::get_play_clock))
         .route("/api/stats/timeline", get(routes::stats::get_play_timeline))
+        .route("/api/stats/wrapped", get(routes::stats::get_wrapped))
         .route("/api/tracks/{id}/cover", get(routes::tracks::get_cover))
         .route("/api/tracks/{id}/lyrics", get(routes::tracks::get_lyrics))
         .route("/api/tracks/{id}/metadata",

@@ -60,6 +60,9 @@ export type TopAlbumStat = AlwaysPresent<Schemas["TopAlbumStat"]>;
 /** Request body for `POST /api/tracks/{id}/play` — really is optional. */
 export type RecordPlayBody = Schemas["RecordPlayBody"];
 
+/** Year-end Wrapped report from `GET /api/stats/wrapped` (2027+). */
+export type WrappedReport = Schemas["WrappedReport"];
+
 // ---------------------------------------------------------------- profiles ---
 
 /** One listening profile; profile 1 ("You") is the invisible default (NER-326). */

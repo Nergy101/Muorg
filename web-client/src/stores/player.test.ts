@@ -65,6 +65,14 @@ vi.mock("../composables/useToast", () => ({
   showWarning: vi.fn(),
 }));
 
+// Wrapped local log: stubbed so play counting tests stay deterministic and
+// never touch localStorage or the network.
+const logPlay = vi.fn((..._a: unknown[]) => "evt-test");
+vi.mock("./wrappedLog", () => ({
+  logPlay: (...a: unknown[]) => logPlay(...a),
+  syncPendingEvents: vi.fn(async () => {}),
+}));
+
 // The player store reads the current route to keep the dynamic accent off the
 // settings page; the real router would pull in every view (and their assets).
 vi.mock("../router", () => ({
@@ -162,7 +170,7 @@ describe("play counting (Q20)", () => {
     player.positionSecs = 30;
     await nextTick();
     expect(recordPlay).toHaveBeenCalledTimes(1);
-    expect(recordPlay).toHaveBeenCalledWith(7, "Test Device");
+    expect(recordPlay).toHaveBeenCalledWith(7, "Test Device", undefined, undefined, "evt-test");
   });
 
   it("counts a play only once per track", async () => {

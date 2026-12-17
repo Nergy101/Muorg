@@ -7,7 +7,13 @@ vi.mock("../api/catalog", () => ({
     mime: "image/jpeg",
     size_bytes: 1,
   })),
-  recordPlay: vi.fn(async (_id: number, _deviceName?: string) => {}),
+  recordPlay: vi.fn(async (_id: number, _deviceName?: string, _eventId?: string) => {}),
+}));
+
+vi.mock("./wrappedLog", () => ({
+  logPlay: vi.fn(() => "evt-test"),
+  logRating: vi.fn(() => "evt-test"),
+  syncPendingEvents: vi.fn(async () => {}),
 }));
 
 import * as api from "../api/catalog";
@@ -50,7 +56,7 @@ describe("device name", () => {
 
     await store.recordPlay("/music/a.mp3");
 
-    expect(api.recordPlay).toHaveBeenCalledWith(5, "Studio PC");
+    expect(api.recordPlay).toHaveBeenCalledWith(5, "Studio PC", "evt-test");
     // The local play count still increments alongside the server write.
     expect(store.tracks[0].play_count).toBe(1);
   });

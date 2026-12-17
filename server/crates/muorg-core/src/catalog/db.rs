@@ -119,6 +119,52 @@ CREATE TABLE IF NOT EXISTS play_history_daily_profiles (
     listening_secs INTEGER NOT NULL,
     PRIMARY KEY (day_unix, profile_id)
 );
+-- Wrapped (2027+): durable rollups that survive prune_play_history, so a
+-- year-end reel can be computed years later. All per-profile; all-profiles
+-- queries sum over the profile rows. Written incrementally by the record paths.
+CREATE TABLE IF NOT EXISTS play_history_weekly_profiles (
+    week_unix INTEGER NOT NULL,
+    profile_id INTEGER NOT NULL DEFAULT 1,
+    plays INTEGER NOT NULL,
+    listening_secs INTEGER NOT NULL,
+    PRIMARY KEY (week_unix, profile_id)
+);
+CREATE TABLE IF NOT EXISTS play_hour_year_profiles (
+    year INTEGER NOT NULL,
+    profile_id INTEGER NOT NULL DEFAULT 1,
+    weekday INTEGER NOT NULL,
+    hour INTEGER NOT NULL,
+    plays INTEGER NOT NULL,
+    listening_secs INTEGER NOT NULL,
+    PRIMARY KEY (year, profile_id, weekday, hour)
+);
+CREATE TABLE IF NOT EXISTS play_rollup_entities (
+    month_unix INTEGER NOT NULL,
+    profile_id INTEGER NOT NULL DEFAULT 1,
+    entity_type TEXT NOT NULL,
+    entity_key TEXT NOT NULL,
+    seconds INTEGER NOT NULL,
+    plays INTEGER NOT NULL,
+    PRIMARY KEY (month_unix, profile_id, entity_type, entity_key)
+);
+CREATE INDEX IF NOT EXISTS idx_play_rollup_entities_lookup ON play_rollup_entities(entity_type, entity_key);
+CREATE TABLE IF NOT EXISTS discoveries (
+    profile_id INTEGER NOT NULL DEFAULT 1,
+    entity_type TEXT NOT NULL,
+    entity_key TEXT NOT NULL,
+    first_played_at INTEGER NOT NULL,
+    PRIMARY KEY (profile_id, entity_type, entity_key)
+);
+CREATE TABLE IF NOT EXISTS rating_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+    rating INTEGER,
+    rated_at INTEGER NOT NULL,
+    client_event_id TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_rating_history_track ON rating_history(track_id);
+CREATE INDEX IF NOT EXISTS idx_rating_history_rated ON rating_history(rated_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rating_history_client_event ON rating_history(client_event_id);
 ";
 
 fn schema_has_column(
@@ -249,6 +295,32 @@ pub fn init_schema(conn: &rusqlite::Connection) -> Result<(), String> {
             "INSERT OR IGNORE INTO play_history_daily_profiles
                  (day_unix, profile_id, plays, listening_secs)
              SELECT day_unix, 1, plays, listening_secs FROM play_history_daily;",
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    // Id of the play event on the client that reported it (Wrapped sync), so
+    // re-sent events dedup instead of double-counting. NULL for plays that
+    // pre-date the column; NULLs are distinct under the unique index.
+    if !schema_has_column(conn, "play_history", "client_event_id")? {
+        conn.execute("ALTER TABLE play_history ADD COLUMN client_event_id TEXT", [])
+            .map_err(|e| e.to_string())?;
+        conn.execute_batch(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_play_history_client_event ON play_history(client_event_id);",
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    // When a track was added to a playlist (Wrapped: playlist activity).
+    if !schema_has_column(conn, "playlist_tracks", "added_at")? {
+        conn.execute("ALTER TABLE playlist_tracks ADD COLUMN added_at INTEGER", [])
+            .map_err(|e| e.to_string())?;
+    }
+    // Id of the rating event on the client that sent it (Wrapped sync), so
+    // re-sent events dedup in rating_history. NULLs are distinct.
+    if !schema_has_column(conn, "rating_history", "client_event_id")? {
+        conn.execute("ALTER TABLE rating_history ADD COLUMN client_event_id TEXT", [])
+            .map_err(|e| e.to_string())?;
+        conn.execute_batch(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_rating_history_client_event ON rating_history(client_event_id);",
         )
         .map_err(|e| e.to_string())?;
     }
@@ -1501,12 +1573,13 @@ pub fn add_tracks_to_playlist(conn: &rusqlite::Connection, playlist_id: i64, tra
             [playlist_id],
             |r| r.get(0),
         ).map_err(|e| e.to_string())?;
+    let now = now_secs()?;
     let mut stmt = conn
-        .prepare("INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES (?1, ?2, ?3)")
+        .prepare("INSERT INTO playlist_tracks (playlist_id, track_id, position, added_at) VALUES (?1, ?2, ?3, ?4)")
         .map_err(|e| e.to_string())?;
     for (i, &track_id) in track_ids.iter().enumerate() {
         let pos = max_pos + 1 + i as i64;
-        stmt.execute(rusqlite::params![playlist_id, track_id, pos])
+        stmt.execute(rusqlite::params![playlist_id, track_id, pos, now])
             .map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -1604,10 +1677,40 @@ pub fn batch_update_track_metadata(
 }
 
 pub fn set_track_rating(conn: &rusqlite::Connection, path: &str, rating: Option<i64>) -> Result<(), String> {
+    set_track_rating_event(conn, path, rating, None)
+}
+
+/// [`set_track_rating`] with the client's event id (Wrapped sync): the history
+/// row is skipped when the id was already recorded, so a re-sent rating does
+/// not double-count in rating_history. The current rating on the track is
+/// always set — replaying it is harmless.
+pub fn set_track_rating_event(
+    conn: &rusqlite::Connection,
+    path: &str,
+    rating: Option<i64>,
+    client_event_id: Option<&str>,
+) -> Result<(), String> {
     conn.execute(
         "UPDATE tracks SET rating = ?1 WHERE path = ?2",
         rusqlite::params![rating, path],
     ).map_err(|e| e.to_string())?;
+    // Keep the timestamped history (Wrapped: ratings given over time). A
+    // cleared rating is recorded with a NULL value so the timeline knows.
+    if let Some(track_id) = conn
+        .query_row(
+            "SELECT id FROM tracks WHERE path = ?1",
+            [path],
+            |r| r.get::<_, i64>(0),
+        )
+        .ok()
+    {
+        let now = now_secs()?;
+        conn.execute(
+            "INSERT INTO rating_history (track_id, rating, rated_at, client_event_id) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(client_event_id) DO NOTHING",
+            rusqlite::params![track_id, rating, now, client_event_id],
+        ).map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -1679,21 +1782,32 @@ pub fn record_play_profile(
     duration_secs: Option<i64>,
     profile_id: i64,
 ) -> Result<(), String> {
+    record_play_event(conn, path, device_name, duration_secs, profile_id, None)
+}
+
+/// [`record_play_profile`] with the client's event id (Wrapped sync). A play
+/// whose `client_event_id` was already recorded is a replay: the history row
+/// insert is a no-op and no counters or rollups move, so syncing is idempotent.
+pub fn record_play_event(
+    conn: &rusqlite::Connection,
+    path: &str,
+    device_name: Option<&str>,
+    duration_secs: Option<i64>,
+    profile_id: i64,
+    client_event_id: Option<&str>,
+) -> Result<(), String> {
     let profile_id = if profile_exists(conn, profile_id)? { profile_id } else { 1 };
     let now = now_secs()?;
-    // (id, catalog duration) of the track, if it exists.
-    let track: Option<(i64, Option<i64>)> = conn
+    // (id, catalog duration, artist, album, genre, year) of the track, if it
+    // exists. The extra columns feed the Wrapped entity rollups.
+    let track: Option<(i64, Option<i64>, Option<String>, Option<String>, Option<String>, Option<i64>)> = conn
         .query_row(
-            "SELECT id, duration_secs FROM tracks WHERE path = ?1 AND deleted_at IS NULL",
+            "SELECT id, duration_secs, artist, album, genre, year FROM tracks WHERE path = ?1 AND deleted_at IS NULL",
             [path],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
         )
         .ok();
-    conn.execute(
-        "UPDATE tracks SET play_count = COALESCE(play_count, 0) + 1, last_played_at = ?1 WHERE path = ?2",
-        rusqlite::params![now, path],
-    ).map_err(|e| e.to_string())?;
-    if let Some((id, track_duration)) = track {
+    if let Some((id, track_duration, artist, album, genre, year)) = track {
         let reported = duration_secs
             .filter(|d| *d >= 0)
             .map(|d| d.min(86_400));
@@ -1701,9 +1815,20 @@ pub fn record_play_profile(
             .or(track_duration)
             .unwrap_or(0)
             .min(86_400);
+        let inserted = conn.execute(
+            "INSERT INTO play_history (track_id, played_at, device_name, duration_played, profile_id, client_event_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(client_event_id) DO NOTHING",
+            rusqlite::params![id, now, device_name, reported, profile_id, client_event_id],
+        ).map_err(|e| e.to_string())?;
+        if inserted == 0 {
+            // Replay of an event this server already recorded: leave every
+            // counter and rollup untouched.
+            return Ok(());
+        }
         conn.execute(
-            "INSERT INTO play_history (track_id, played_at, device_name, duration_played, profile_id) VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![id, now, device_name, reported, profile_id],
+            "UPDATE tracks SET play_count = COALESCE(play_count, 0) + 1, last_played_at = ?1 WHERE path = ?2",
+            rusqlite::params![now, path],
         ).map_err(|e| e.to_string())?;
         // Daily rollup (NER-325): keep one totals row per day so
         // prune_play_history can drop old rows without losing the weekly
@@ -1728,6 +1853,74 @@ pub fn record_play_profile(
                 listening_secs = listening_secs + excluded.listening_secs",
             rusqlite::params![day, profile_id, estimated],
         ).map_err(|e| e.to_string())?;
+        // Wrapped rollups (2027+): week, year×weekday×hour and month×entity
+        // aggregates that survive prune_play_history. All use server-local
+        // time, same as the clock endpoint, and epoch-aligned weeks, same as
+        // the weekly graph.
+        let week = now - (now % (7 * 86_400));
+        conn.execute(
+            "INSERT INTO play_history_weekly_profiles (week_unix, profile_id, plays, listening_secs)
+             VALUES (?1, ?2, 1, ?3)
+             ON CONFLICT(week_unix, profile_id) DO UPDATE SET
+                plays = plays + excluded.plays,
+                listening_secs = listening_secs + excluded.listening_secs",
+            rusqlite::params![week, profile_id, estimated],
+        ).map_err(|e| e.to_string())?;
+        let (local_year, weekday, hour, month_unix): (i64, i64, i64, i64) = conn
+            .query_row(
+                "SELECT CAST(strftime('%Y', ?1, 'unixepoch', 'localtime') AS INTEGER),
+                        CAST(strftime('%w', ?1, 'unixepoch', 'localtime') AS INTEGER),
+                        CAST(strftime('%H', ?1, 'unixepoch', 'localtime') AS INTEGER),
+                        CAST(strftime('%s', ?1, 'unixepoch', 'localtime', 'start of month', 'utc') AS INTEGER)",
+                [now],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO play_hour_year_profiles (year, profile_id, weekday, hour, plays, listening_secs)
+             VALUES (?1, ?2, ?3, ?4, 1, ?5)
+             ON CONFLICT(year, profile_id, weekday, hour) DO UPDATE SET
+                plays = plays + excluded.plays,
+                listening_secs = listening_secs + excluded.listening_secs",
+            rusqlite::params![local_year, profile_id, weekday, hour, estimated],
+        ).map_err(|e| e.to_string())?;
+        // One row per entity the play touches: track, artist, album, genre,
+        // release year and device. Empty artist/album/genre are skipped;
+        // a play with no device name counts under "unknown".
+        let mut entities: Vec<(&str, String)> = vec![("track", id.to_string())];
+        if let Some(a) = artist.filter(|s| !s.trim().is_empty()) {
+            entities.push(("artist", a));
+        }
+        if let Some(a) = album.filter(|s| !s.trim().is_empty()) {
+            entities.push(("album", a));
+        }
+        if let Some(g) = genre.filter(|s| !s.trim().is_empty()) {
+            entities.push(("genre", g));
+        }
+        if let Some(y) = year {
+            entities.push(("year", y.to_string()));
+        }
+        entities.push((
+            "device",
+            device_name
+                .map(|d| d.to_string())
+                .unwrap_or_else(|| "unknown".to_string()),
+        ));
+        for (entity_type, entity_key) in &entities {
+            conn.execute(
+                "INSERT INTO play_rollup_entities (month_unix, profile_id, entity_type, entity_key, seconds, plays)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 1)
+                 ON CONFLICT(month_unix, profile_id, entity_type, entity_key) DO UPDATE SET
+                    seconds = seconds + excluded.seconds,
+                    plays = plays + excluded.plays",
+                rusqlite::params![month_unix, profile_id, entity_type, entity_key, estimated],
+            ).map_err(|e| e.to_string())?;
+            conn.execute(
+                "INSERT OR IGNORE INTO discoveries (profile_id, entity_type, entity_key, first_played_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![profile_id, entity_type, entity_key, now],
+            ).map_err(|e| e.to_string())?;
+        }
     }
     Ok(())
 }
@@ -1853,6 +2046,65 @@ pub fn delete_profile(conn: &rusqlite::Connection, id: i64) -> Result<(), String
         [id],
     )
     .map_err(|e| e.to_string())?;
+    // Merge the Wrapped rollups into the default profile too, so year-end
+    // stats survive the profile being deleted.
+    conn.execute(
+        "INSERT INTO play_history_weekly_profiles (week_unix, profile_id, plays, listening_secs)
+         SELECT week_unix, 1, plays, listening_secs
+         FROM play_history_weekly_profiles WHERE profile_id = ?1
+         ON CONFLICT(week_unix, profile_id) DO UPDATE SET
+            plays = plays + excluded.plays,
+            listening_secs = listening_secs + excluded.listening_secs",
+        [id],
+    )
+    .map_err(|e| e.to_string())?;
+    conn.execute(
+        "DELETE FROM play_history_weekly_profiles WHERE profile_id = ?1",
+        [id],
+    )
+    .map_err(|e| e.to_string())?;
+    conn.execute(
+        "INSERT INTO play_hour_year_profiles (year, profile_id, weekday, hour, plays, listening_secs)
+         SELECT year, 1, weekday, hour, plays, listening_secs
+         FROM play_hour_year_profiles WHERE profile_id = ?1
+         ON CONFLICT(year, profile_id, weekday, hour) DO UPDATE SET
+            plays = plays + excluded.plays,
+            listening_secs = listening_secs + excluded.listening_secs",
+        [id],
+    )
+    .map_err(|e| e.to_string())?;
+    conn.execute(
+        "DELETE FROM play_hour_year_profiles WHERE profile_id = ?1",
+        [id],
+    )
+    .map_err(|e| e.to_string())?;
+    conn.execute(
+        "INSERT INTO play_rollup_entities (month_unix, profile_id, entity_type, entity_key, seconds, plays)
+         SELECT month_unix, 1, entity_type, entity_key, seconds, plays
+         FROM play_rollup_entities WHERE profile_id = ?1
+         ON CONFLICT(month_unix, profile_id, entity_type, entity_key) DO UPDATE SET
+            seconds = seconds + excluded.seconds,
+            plays = plays + excluded.plays",
+        [id],
+    )
+    .map_err(|e| e.to_string())?;
+    conn.execute(
+        "DELETE FROM play_rollup_entities WHERE profile_id = ?1",
+        [id],
+    )
+    .map_err(|e| e.to_string())?;
+    // Keep the earliest first-play date when both profiles discovered it.
+    conn.execute(
+        "INSERT INTO discoveries (profile_id, entity_type, entity_key, first_played_at)
+         SELECT 1, entity_type, entity_key, first_played_at
+         FROM discoveries WHERE profile_id = ?1
+         ON CONFLICT(profile_id, entity_type, entity_key) DO UPDATE SET
+            first_played_at = MIN(discoveries.first_played_at, excluded.first_played_at)",
+        [id],
+    )
+    .map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM discoveries WHERE profile_id = ?1", [id])
+        .map_err(|e| e.to_string())?;
     conn.execute("DELETE FROM profiles WHERE id = ?1", [id])
         .map_err(|e| e.to_string())?;
     conn.execute_batch("COMMIT").map_err(|e| e.to_string())?;

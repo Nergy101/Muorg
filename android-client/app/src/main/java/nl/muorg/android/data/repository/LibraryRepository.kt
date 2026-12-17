@@ -43,6 +43,7 @@ private const val CACHE_TTL_MS = 10 * 60_000L
 @Singleton
 class LibraryRepository @Inject constructor(
     private val api: MuorgApi,
+    private val wrappedLog: nl.muorg.android.data.WrappedLog,
 ) {
 
     private val cacheLock = Mutex()
@@ -122,8 +123,12 @@ class LibraryRepository @Inject constructor(
      * The server accepts a missing body too, but the app always sends one.
      */
     suspend fun recordPlay(trackId: Int, deviceName: String?): Result<Unit> = runCatching {
-        api.recordPlay(trackId.toLong(), RecordPlayBody(deviceName = deviceName))
+        // Wrapped: log locally first (works with no server at all); the event
+        // id makes the server dedup replays.
+        val eventId = wrappedLog.logPlay(trackId.toLong(), deviceName)
+        api.recordPlay(trackId.toLong(), RecordPlayBody(deviceName = deviceName, clientEventId = eventId))
             .orThrow("POST /api/tracks/$trackId/play")
+        wrappedLog.syncPendingEvents()
     }
 
     /**
@@ -204,8 +209,11 @@ class LibraryRepository @Inject constructor(
 
     /** Set or clear the 1–5 star rating (`null` clears). */
     suspend fun setRating(trackId: Int, rating: Int?): Result<Unit> = runCatching {
-        api.setRating(trackId.toLong(), RatingBody(rating = rating?.toLong()))
+        // Wrapped: log locally with an event id; the server dedups replays.
+        val eventId = wrappedLog.logRating(trackId.toLong(), rating?.toLong())
+        api.setRating(trackId.toLong(), RatingBody(rating = rating?.toLong(), clientEventId = eventId))
             .orThrow("POST /api/tracks/$trackId/rating")
+        wrappedLog.syncPendingEvents()
         cacheLock.withLock { cachedTracks = null }
     }
 

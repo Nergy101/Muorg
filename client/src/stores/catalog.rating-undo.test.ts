@@ -8,6 +8,7 @@ vi.mock("../api/catalog", () => ({
     size_bytes: 1,
   })),
   setRating: vi.fn(async () => {}),
+  recordPlay: vi.fn(async () => {}),
   patchMetadata: vi.fn(async () => {}),
   getLatestBackup: vi.fn(async () => null),
   streamTracks: vi.fn(async function* () {
@@ -19,6 +20,12 @@ vi.mock("../api/catalog", () => ({
       ],
     };
   }),
+}));
+
+vi.mock("./wrappedLog", () => ({
+  logPlay: vi.fn(() => "evt-test"),
+  logRating: vi.fn(() => "evt-test"),
+  syncPendingEvents: vi.fn(async () => {}),
 }));
 
 import * as api from "../api/catalog";
@@ -47,19 +54,19 @@ describe("rating undo", () => {
     seed(store);
 
     await store.setRating(["/music/1.mp3"], 4);
-    expect(api.setRating).toHaveBeenCalledWith(1, 4);
+    expect(api.setRating).toHaveBeenCalledWith(1, 4, "evt-test");
     expect(store.undoStack).toHaveLength(1);
     expect(store.undoStack[0].kind).toBe("rating");
     expect(store.tracks.find((t) => t.id === 1)?.rating).toBe(4);
 
     await store.undo();
     // The previous rating (null) is restored through the rating endpoint only.
-    expect(api.setRating).toHaveBeenLastCalledWith(1, null);
+    expect(api.setRating).toHaveBeenLastCalledWith(1, null, "evt-test");
     expect(api.patchMetadata).not.toHaveBeenCalled();
     expect(store.redoStack).toHaveLength(1);
 
     await store.redo();
-    expect(api.setRating).toHaveBeenLastCalledWith(1, 4);
+    expect(api.setRating).toHaveBeenLastCalledWith(1, 4, "evt-test");
     expect(api.patchMetadata).not.toHaveBeenCalled();
   });
 
@@ -72,8 +79,8 @@ describe("rating undo", () => {
     expect(store.undoStack[0].snapshots).toHaveLength(2);
 
     await store.undo();
-    expect(api.setRating).toHaveBeenCalledWith(1, null);
-    expect(api.setRating).toHaveBeenCalledWith(2, 3);
+    expect(api.setRating).toHaveBeenCalledWith(1, null, "evt-test");
+    expect(api.setRating).toHaveBeenCalledWith(2, 3, "evt-test");
     expect(api.patchMetadata).not.toHaveBeenCalled();
   });
 });

@@ -72,6 +72,13 @@ const CALLS: [string, (a: MuorgApi) => Promise<unknown>, string, string, unknown
   ["getListeningTime", (a) => a.getListeningTime(8), "GET", "/api/stats/listening-time?weeks=8"],
   ["getPlayClock", (a) => a.getPlayClock(7), "GET", "/api/stats/clock?days=7"],
   ["getPlayTimeline", (a) => a.getPlayTimeline(7), "GET", "/api/stats/timeline?days=7"],
+  ["getWrapped", (a) => a.getWrapped(2027), "GET", "/api/stats/wrapped?year=2027"],
+  [
+    "getWrapped (profiles)",
+    (a) => a.getWrapped(2027, [1, 2]),
+    "GET",
+    "/api/stats/wrapped?year=2027&profiles=1%2C2",
+  ],
 
   // Tracks
   ["getMetadata", (a) => a.getMetadata(3), "GET", "/api/tracks/3/metadata"],
@@ -102,6 +109,18 @@ const CALLS: [string, (a: MuorgApi) => Promise<unknown>, string, string, unknown
     { device_name: "Living room", duration_secs: 42, profile_id: 7 },
   ],
   [
+    "recordPlay (client event id)",
+    (a) => a.recordPlay(3, "Living room", 42, 7, "evt-1"),
+    "POST",
+    "/api/tracks/3/play",
+    {
+      device_name: "Living room",
+      duration_secs: 42,
+      profile_id: 7,
+      client_event_id: "evt-1",
+    },
+  ],
+  [
     "getListeningSummary (profiles)",
     (a) => a.getListeningSummary(7, [7]),
     "GET",
@@ -121,6 +140,13 @@ const CALLS: [string, (a: MuorgApi) => Promise<unknown>, string, string, unknown
     "POST",
     "/api/tracks/3/rating",
     { rating: null },
+  ],
+  [
+    "setRating (client event id)",
+    (a) => a.setRating(3, 5, "evt-9"),
+    "POST",
+    "/api/tracks/3/rating",
+    { rating: 5, client_event_id: "evt-9" },
   ],
   ["deleteTrack", (a) => a.deleteTrack(3), "DELETE", "/api/tracks/3"],
   [

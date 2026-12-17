@@ -385,11 +385,21 @@ data class ProfileBody(
 
 @Serializable
 data class RatingBody(
+    /**
+     * Id of the event on the client that sent the rating (Wrapped sync).
+     * Re-sending an already-recorded id does not add a second history row.
+     */
+    @SerialName("client_event_id") val clientEventId: String? = null,
     val rating: Long? = null
 )
 
 @Serializable
 data class RecordPlayBody(
+    /**
+     * Id of the event on the client that reported the play (Wrapped sync).
+     * Re-sending an already-recorded id is a no-op, so sync retries are safe.
+     */
+    @SerialName("client_event_id") val clientEventId: String? = null,
     /** Optional per-device name the play is attributed to in play history. */
     @SerialName("device_name") val deviceName: String? = null,
     /**
@@ -603,4 +613,130 @@ data class UpdateStatusResponse(
 @Serializable
 data class VolumeBody(
     val level: Float
+)
+
+/** One day of the year with listening in it. */
+@Serializable
+data class WrappedDay(
+    @SerialName("day_unix") val dayUnix: Long,
+    @SerialName("listening_secs") val listeningSecs: Long,
+    val plays: Long
+)
+
+/** Entities first played inside the year ("new to you"). */
+@Serializable
+data class WrappedDiscoveries(
+    val albums: List<String>,
+    val artists: List<String>,
+    val genres: List<String>,
+    @SerialName("track_count") val trackCount: Long
+)
+
+/**
+ * One ranked entry for a non-track entity (artist, album, genre, release
+ * year, device). `key` is the entity name, the year as a string, or the
+ * device name.
+ */
+@Serializable
+data class WrappedEntityStat(
+    val key: String,
+    val plays: Long,
+    val seconds: Long
+)
+
+/** One cell of the weekday×hour heatmap, server-local. */
+@Serializable
+data class WrappedHeatCell(
+    val hour: Long,
+    @SerialName("listening_secs") val listeningSecs: Long,
+    val weekday: Long
+)
+
+/** Plays and seconds per hour of day (0–23, server-local) for the year. */
+@Serializable
+data class WrappedHourBucket(
+    val hour: Long,
+    @SerialName("listening_secs") val listeningSecs: Long,
+    val plays: Long
+)
+
+/** Rating activity for the year (library-global, not per profile). */
+@Serializable
+data class WrappedRatings(
+    /** Rating events in the year, including clears. */
+    val events: Long,
+    @SerialName("five_stars") val fiveStars: Long,
+    /** Average of the non-NULL ratings given in the year. */
+    @SerialName("average_rating") val averageRating: Double? = null
+)
+
+/** The full year-end report for one year. */
+@Serializable
+data class WrappedReport(
+    /** Days with plays, oldest first — the daily calendar heatmap. */
+    val daily: List<WrappedDay>,
+    val devices: List<WrappedEntityStat>,
+    val discoveries: WrappedDiscoveries,
+    val heatmap: List<WrappedHeatCell>,
+    val hours: List<WrappedHourBucket>,
+    @SerialName("playlists_created") val playlistsCreated: Long,
+    val ratings: WrappedRatings,
+    @SerialName("songs_added_to_playlists") val songsAddedToPlaylists: Long,
+    val streak: WrappedStreak,
+    @SerialName("top_albums") val topAlbums: List<WrappedEntityStat>,
+    @SerialName("top_artists") val topArtists: List<WrappedEntityStat>,
+    @SerialName("top_genres") val topGenres: List<WrappedEntityStat>,
+    @SerialName("top_tracks") val topTracks: List<WrappedTopTrack>,
+    @SerialName("top_years") val topYears: List<WrappedEntityStat>,
+    val totals: WrappedTotals,
+    @SerialName("tracks_added_to_library") val tracksAddedToLibrary: Long,
+    val weekdays: List<WrappedWeekdayBucket>,
+    /** Weeks with plays, oldest first — the year week-calendar heatmap. */
+    val weekly: List<WrappedWeek>,
+    val year: Long
+)
+
+/** Streak and peak-day facts for the year. */
+@Serializable
+data class WrappedStreak(
+    @SerialName("best_day_secs") val bestDaySecs: Long,
+    /** Longest run of consecutive days with at least one play. */
+    @SerialName("longest_run_days") val longestRunDays: Long,
+    @SerialName("best_day_unix") val bestDayUnix: Long? = null
+)
+
+/** One ranked track, resolved to its catalog title and artist. */
+@Serializable
+data class WrappedTopTrack(
+    val plays: Long,
+    val seconds: Long,
+    @SerialName("track_id") val trackId: Long,
+    val artist: String? = null,
+    val title: String? = null
+)
+
+/** Listening totals for the year. */
+@Serializable
+data class WrappedTotals(
+    @SerialName("distinct_albums") val distinctAlbums: Long,
+    @SerialName("distinct_artists") val distinctArtists: Long,
+    @SerialName("distinct_tracks") val distinctTracks: Long,
+    @SerialName("listening_secs") val listeningSecs: Long,
+    val plays: Long
+)
+
+/** One (epoch-aligned) week of the year with listening in it. */
+@Serializable
+data class WrappedWeek(
+    @SerialName("listening_secs") val listeningSecs: Long,
+    val plays: Long,
+    @SerialName("week_unix") val weekUnix: Long
+)
+
+/** Plays and seconds per weekday (0 = Sunday … 6 = Saturday, server-local). */
+@Serializable
+data class WrappedWeekdayBucket(
+    @SerialName("listening_secs") val listeningSecs: Long,
+    val plays: Long,
+    val weekday: Long
 )

@@ -137,8 +137,9 @@ export async function recordPlay(
   deviceName?: string,
   durationSecs?: number,
   profileId?: number,
+  clientEventId?: string,
 ): Promise<void> {
-  await api.recordPlay(trackId, deviceName, durationSecs, profileId).catch(() => {
+  await api.recordPlay(trackId, deviceName, durationSecs, profileId, clientEventId).catch(() => {
     /* fire-and-forget */
   });
 }

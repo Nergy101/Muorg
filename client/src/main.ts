@@ -5,6 +5,7 @@ import { createPinia } from "pinia";
 import App from "./App.vue";
 import { useSettingsStore } from "./stores/settings";
 import { getBackendMode, setOnlineApiKey, setUnauthorizedHandler } from "./api/client";
+import { initWrappedSync } from "./stores/wrappedLog";
 import { isLinux } from "./utils/platform";
 import "overlayscrollbars/overlayscrollbars.css";
 import "./style.css";
@@ -38,5 +39,6 @@ setUnauthorizedHandler(() => {
     // In mock mode or when Tauri isn't available, use defaults
   }
   settings.initTheme();
+  initWrappedSync();
   app.mount("#app");
 })();
