@@ -256,6 +256,13 @@ async function purgeDeleted() {
           </span>
           <FeatherIcon name="chevron-right" class="h-4 w-4 text-on-surface-variant" />
         </button>
+        <button type="button" class="flex items-center gap-3 py-2.5 text-left" @click="navigate({ name: 'wrapped' })">
+          <span class="min-w-0 flex-1">
+            <span class="block text-[15px] font-semibold text-on-surface">See my Wrapped so far</span>
+            <span class="block text-xs text-on-surface-variant">Your {{ new Date().getFullYear() }} in music — top tracks, streaks and listening habits</span>
+          </span>
+          <FeatherIcon name="chevron-right" class="h-4 w-4 text-on-surface-variant" />
+        </button>
       </div>
 
       <!-- Collapsible sections -->
