@@ -32,8 +32,9 @@ Muorg ships as tagged GitHub releases: `v*` for the server, web app and docs ima
 - **desktop-v5.3.7 – 5.3.12** — Linux aarch64 build added to the release pipeline, currently-playing track highlighted on the Queue view, album-style track rows in search results, quick-create playlist from the sidebar "+", mic/camera/screen-share disabled on Linux (WebKitGTK).
 - Per-build details on the [GitHub Releases page](https://github.com/Nergy101/Muorg/releases?q=desktop).
 
-## Android 5.x (latest: android-v5.2.2)
+## Android 5.x (latest: android-v5.2.3)
 
+- **android-v5.2.3** — fixes a crash when scrolling the Wrapped page to the daily/weekly charts (duplicate list keys) and moves the "Wrapped so far" Settings button to its own row (patch for android-v5.2.2).
 - **android-v5.2.2** — Wrapped charts: daily/weekly strips get a month x-axis, the overview a "Listening by month" chart; hour-of-day and weekday charts now fill in for older history thanks to the server-side rollup backfill in v5.4.2 (patch for android-v5.2.0).
 - **android-v5.2.1** — the Settings Wrapped button is now labelled "Wrapped so far" (patch for android-v5.2.0).
 - **android-v5.2.0** — year-end **Wrapped** screen (Settings → Wrapped): the combined year report from the server with this device's unsynced events merged in, or a local-only report when no server is reachable; plays and ratings are logged locally with a client event id and synced with server-side dedup.
