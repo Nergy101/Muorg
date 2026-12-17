@@ -25,6 +25,17 @@
         </div>
         <MageIcon name="chevron-right" class="h-5 w-5 shrink-0 text-on-surface-variant" />
       </button>
+      <button
+        type="button"
+        :class="[ROW, 'w-full text-left']"
+        @click="router.push({ name: 'wrapped', params: { year: currentYear } })"
+      >
+        <div class="min-w-0 flex-1">
+          <p class="text-body-lg text-on-surface">Wrapped {{ currentYear }}</p>
+          <p class="text-body-sm text-on-surface-variant">Your year in music — top tracks, streaks and listening habits</p>
+        </div>
+        <MageIcon name="chevron-right" class="h-5 w-5 shrink-0 text-on-surface-variant" />
+      </button>
 
       <div class="flex flex-col gap-3 px-3 pb-4 pt-1">
 
@@ -717,6 +728,7 @@ const ACCENT_OPTIONS: { value: AccentColor; label: string; color?: string }[] = 
 const router = useRouter();
 const route = useRoute();
 const lib = useLibraryStore();
+const currentYear = new Date().getFullYear();
 
 // Deep links: arriving with #backup-before-write (e.g. from the "Backups OFF"
 // hint on the metadata editors) scrolls the backup toggle into view and

@@ -19,6 +19,7 @@ import MixDetailView from "./views/MixDetailView.vue";
 import QueueView from "./views/QueueView.vue";
 import ReportsView from "./views/ReportsView.vue";
 import StatsView from "./views/StatsView.vue";
+import WrappedView from "./views/WrappedView.vue";
 import SettingsView from "./views/SettingsView.vue";
 import AlbumDetailHost from "./views/AlbumDetailHost.vue";
 import SearchView from "./components/library/SearchView.vue";
@@ -272,6 +273,7 @@ onUnmounted(() => {
           <QueueView v-else-if="currentView.name === 'queue'" />
           <ReportsView v-else-if="currentView.name === 'reports'" />
           <StatsView v-else-if="currentView.name === 'stats'" />
+          <WrappedView v-else-if="currentView.name === 'wrapped'" />
           <SettingsView v-else-if="currentView.name === 'settings'" />
           <AlbumDetailHost v-else-if="currentView.name === 'album'" :album-key="currentView.key ?? ''" />
           <SearchView

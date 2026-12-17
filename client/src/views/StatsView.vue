@@ -484,6 +484,14 @@ function formatPct(i: number): number {
           <FeatherIcon :name="backendIcon" class="h-3 w-3 text-primary" />
           {{ backendLabel }}
         </span>
+        <button
+          type="button"
+          class="ml-auto inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-surface-variant"
+          @click="navigate({ name: 'wrapped' })"
+        >
+          <FeatherIcon name="star" class="h-3 w-3" />
+          Wrapped {{ new Date().getFullYear() }}
+        </button>
       </div>
 
       <div class="mb-6 grid gap-3" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr))">

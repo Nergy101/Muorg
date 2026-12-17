@@ -62,6 +62,8 @@ export type RecordPlayBody = Schemas["RecordPlayBody"];
 
 /** Year-end Wrapped report from `GET /api/stats/wrapped` (2027+). */
 export type WrappedReport = Schemas["WrappedReport"];
+/** One ranked Wrapped entry (artist, album, genre, release year, device). */
+export type WrappedEntityStat = Schemas["WrappedEntityStat"];
 
 // ---------------------------------------------------------------- profiles ---
 

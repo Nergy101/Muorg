@@ -15,6 +15,7 @@ export type ViewName =
   | "queue"
   | "reports"
   | "stats"
+  | "wrapped"
   | "settings"
   | "search"
   | "album"

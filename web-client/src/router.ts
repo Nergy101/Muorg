@@ -24,6 +24,7 @@ import ReportDetailView from "./views/ReportDetailView.vue";
 import SmartTransformView from "./views/SmartTransformView.vue";
 import PathFormatsView from "./views/PathFormatsView.vue";
 import StatsView from "./views/StatsView.vue";
+import WrappedView from "./views/WrappedView.vue";
 import ErrorView from "./views/ErrorView.vue";
 
 /**
@@ -139,6 +140,15 @@ export const router = createRouter({
       meta: { depth: 1 },
     },
     { path: "/stats", name: "stats", component: StatsView, meta: { depth: 1 } },
+    // Year-end Wrapped reel; the year is an optional route param so past years
+    // deep-link (e.g. /wrapped/2026).
+    {
+      path: "/wrapped/:year?",
+      name: "wrapped",
+      component: WrappedView,
+      props: true,
+      meta: { depth: 1 },
+    },
     // Error pages. 403/500/503 are addressable so the app can send people there
     // (and so they can be previewed); anything unknown lands on the 404.
     {
