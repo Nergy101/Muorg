@@ -169,7 +169,7 @@ export async function fetchCombinedWrapped(year: number, profiles?: number[]): P
   const local = readLog();
   const localInYear = local.filter((e) => e.ts >= yearStart(year) && e.ts < yearStart(year + 1));
 
-  let report: WrappedReport | null = null;
+  let report: WrappedReport | null;
   try {
     report = await api.getWrapped(year, profiles);
     void syncPendingEvents();
