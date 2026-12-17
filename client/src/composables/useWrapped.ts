@@ -1,6 +1,6 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
 import { fetchCombinedWrapped, type CombinedWrapped } from "../stores/wrappedLog";
-import { navigate } from "../state/navigation";
+import { currentView, navigate } from "../state/navigation";
 import type { WrappedEntityStat, WrappedReport } from "@shared/api";
 
 /**
@@ -18,6 +18,12 @@ const year = ref(currentYear);
 const data = ref<CombinedWrapped | null>(null);
 const loading = ref(true);
 const error = ref(false);
+/**
+ * The reel auto-advances while this is true. Any manual navigation (segment
+ * tap, click, arrow keys) switches it off so the reel stands still; leaving
+ * the Wrapped screens re-arms it.
+ */
+const autoAdvance = ref(true);
 let fetchToken = 0;
 let initialized = false;
 
@@ -75,6 +81,9 @@ export function useWrapped() {
   if (!initialized) {
     initialized = true;
     watch(year, () => void load(), { immediate: true });
+    watch(currentView, (v) => {
+      if (!WRAPPED_STEPS.includes(v.name as (typeof WRAPPED_STEPS)[number])) autoAdvance.value = true;
+    });
   }
 
   function goYear(delta: number): void {
@@ -169,6 +178,7 @@ export function useWrapped() {
     sourceLine,
     load,
     goYear,
+    autoAdvance,
     minYear: MIN_YEAR,
     maxYear: MAX_YEAR,
     dailyBars,

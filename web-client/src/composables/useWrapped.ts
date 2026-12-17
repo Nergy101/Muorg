@@ -19,8 +19,16 @@ const year = ref(currentYear);
 const data = ref<CombinedWrapped | null>(null);
 const loading = ref(true);
 const error = ref(false);
+/**
+ * The reel auto-advances while this is true. Any manual navigation (segment
+ * tap, click, arrow keys) switches it off so the reel stands still; leaving
+ * the Wrapped routes re-arms it.
+ */
+const autoAdvance = ref(true);
 let fetchToken = 0;
 let initialized = false;
+
+const WRAPPED_ROUTE_NAMES = new Set(["wrapped", "wrapped-top", "wrapped-calendar"]);
 
 function clampYear(y: number): number {
   if (!Number.isFinite(y)) return currentYear;
@@ -89,6 +97,12 @@ export function useWrapped() {
     );
     watch(year, () => void load(), { immediate: true });
     watch(() => profilesStore.activeFilter, () => void load());
+    watch(
+      () => route.name,
+      (n) => {
+        if (!WRAPPED_ROUTE_NAMES.has(String(n))) autoAdvance.value = true;
+      },
+    );
   }
 
   function goYear(delta: number): void {
@@ -186,6 +200,7 @@ export function useWrapped() {
     sourceLine,
     load,
     goYear,
+    autoAdvance,
     minYear: MIN_YEAR,
     maxYear: MAX_YEAR,
     dailyBars,

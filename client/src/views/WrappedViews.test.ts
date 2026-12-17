@@ -186,6 +186,47 @@ describe("desktop Wrapped reel", () => {
     }
   });
 
+  it("manual navigation (segment tap) stops the auto-advance — the reel stands still", async () => {
+    vi.useFakeTimers();
+    try {
+      navigate({ name: "wrapped" });
+      const view = renderView(WrappedOverviewView);
+      await nextTick();
+      await nextTick();
+      view.root.querySelector<HTMLButtonElement>('button[aria-label="Go to Top fives"]')!.click();
+      await nextTick();
+      expect(currentView.value.name).toBe("wrapped-top");
+      vi.advanceTimersByTime(30000);
+      await nextTick();
+      expect(currentView.value.name).toBe("wrapped-top"); // no auto-advance anymore
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaving the reel re-arms the auto-advance", async () => {
+    vi.useFakeTimers();
+    try {
+      navigate({ name: "wrapped" });
+      const view = renderView(WrappedOverviewView);
+      await nextTick();
+      await nextTick();
+      (view.root.firstElementChild as HTMLElement).click(); // manual -> wrapped-top, auto off
+      await nextTick();
+      expect(currentView.value.name).toBe("wrapped-top");
+      navigate({ name: "settings" }); // leave the reel
+      await nextTick(); // let the leave be observed before re-entering
+      navigate({ name: "wrapped" }); // re-enter at the first screen
+      vi.advanceTimersByTime(7500);
+      await nextTick();
+      expect(currentView.value.name).toBe("wrapped-top"); // auto-advance is back on
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("ArrowRight advances and does not propagate to app-level shortcuts", async () => {
     navigate({ name: "wrapped" });
     const view = renderView(WrappedOverviewView);

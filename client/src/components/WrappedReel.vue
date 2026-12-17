@@ -11,9 +11,12 @@ import { goWrappedStep, useWrapped } from "../composables/useWrapped";
  * advances immediately, ← goes back, and the last screen loops to the
  * first. The timer pauses while the window is hidden. It deliberately does
  * NOT pause on pointer hover: on desktop the pointer always rests somewhere
- * over the window, which stalled the auto-advance entirely. Arrow/space
- * keys are captured on window before the app-level media shortcuts so they
- * only drive the reel while a Wrapped screen is showing.
+ * over the window, which stalled the auto-advance entirely. Any manual
+ * navigation (clicking the card, a progress segment, or the arrow/space
+ * keys) goes to that screen and stops the auto-advance so the reel stands
+ * still; leaving the Wrapped screens re-arms it. Arrow/space keys are
+ * captured on window before the app-level media shortcuts so they only
+ * drive the reel while a Wrapped screen is showing.
  */
 
 const props = defineProps<{
@@ -23,7 +26,7 @@ const props = defineProps<{
   title: string;
 }>();
 
-const { year, loading, sourceLine, load, goYear, minYear, maxYear } = useWrapped();
+const { year, loading, sourceLine, load, goYear, minYear, maxYear, autoAdvance } = useWrapped();
 
 const STEP_LABELS = ["Overview", "Top fives", "Calendar"];
 
@@ -33,12 +36,14 @@ let raf = 0;
 let startedAt = 0;
 let paused = false;
 
-function go(step: number) {
+/** Navigate to a reel screen. Manual navigation (user gesture) stops the auto-advance. */
+function go(step: number, manual = false) {
+  if (manual) autoAdvance.value = false;
   goWrappedStep(step);
 }
 
 function tick(now: number) {
-  if (!paused) {
+  if (!paused && autoAdvance.value) {
     progress.value = Math.min(1, (now - startedAt) / ADVANCE_MS);
     if (progress.value >= 1) {
       go(props.step + 1);
@@ -65,11 +70,11 @@ function onKey(e: KeyboardEvent) {
     // shortcuts (play/pause) from firing while the reel is showing.
     e.preventDefault();
     e.stopPropagation();
-    go(props.step + 1);
+    go(props.step + 1, true);
   } else if (e.key === "ArrowLeft") {
     e.preventDefault();
     e.stopPropagation();
-    go(props.step - 1);
+    go(props.step - 1, true);
   }
 }
 
@@ -93,7 +98,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="absolute inset-0 flex flex-col overflow-hidden bg-background"
-    @click="go(step + 1)"
+    @click="go(step + 1, true)"
   >
     <div class="flex h-14 shrink-0 items-center gap-1 px-2" @click.stop>
       <button
@@ -148,12 +153,14 @@ onBeforeUnmount(() => {
         type="button"
         class="h-6 flex-1"
         :aria-label="`Go to ${label}`"
-        @click.stop="go(i)"
+        @click.stop="go(i, true)"
       >
         <span class="relative block h-1 overflow-hidden rounded-full bg-surface-container">
           <span
             class="absolute inset-y-0 left-0 rounded-full bg-primary"
-            :style="{ width: i < step ? '100%' : i === step ? `${progress * 100}%` : '0%' }"
+            :style="{
+              width: i < step ? '100%' : i === step ? (autoAdvance ? `${progress * 100}%` : '100%') : '0%',
+            }"
           />
         </span>
         <span class="sr-only">{{ label }}</span>

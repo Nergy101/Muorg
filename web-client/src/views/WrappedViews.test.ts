@@ -78,6 +78,8 @@ beforeEach(async () => {
   });
   // useWrapped keeps module-level state, so reload explicitly per test.
   await useWrapped().load();
+  // The mocked route never leaves the reel, so re-arm auto-advance manually.
+  useWrapped().autoAdvance.value = true;
 });
 
 describe("Wrapped reel screens", () => {
@@ -155,6 +157,37 @@ describe("Wrapped reel screens", () => {
     view.root.querySelector<HTMLButtonElement>('button[aria-label="Go to Calendar"]')!.click();
     expect(mocks.push).toHaveBeenCalledWith({ name: "wrapped-calendar", params: { year: YEAR } });
     view.unmount();
+  });
+
+  it("auto-advances to the next route after the delay", async () => {
+    vi.useFakeTimers();
+    try {
+      const view = renderView(WrappedOverviewView);
+      await nextTick();
+      await nextTick();
+      vi.advanceTimersByTime(7500);
+      expect(mocks.push).toHaveBeenCalledWith({ name: "wrapped-top", params: { year: YEAR } });
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tapping a progress segment jumps there and stops the auto-advance", async () => {
+    vi.useFakeTimers();
+    try {
+      const view = renderView(WrappedOverviewView);
+      await nextTick();
+      await nextTick();
+      view.root.querySelector<HTMLButtonElement>('button[aria-label="Go to Calendar"]')!.click();
+      expect(mocks.push).toHaveBeenCalledWith({ name: "wrapped-calendar", params: { year: YEAR } });
+      mocks.push.mockClear();
+      vi.advanceTimersByTime(30000);
+      expect(mocks.push).not.toHaveBeenCalled();
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows an error state when the fetch fails", async () => {
