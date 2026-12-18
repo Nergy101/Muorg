@@ -259,12 +259,12 @@ pub struct PatchMetadataBody {
 }
 
 /// What a remote write changed, and what the caller must therefore persist.
-struct RemoteWrite {
+pub(crate) struct RemoteWrite {
     /// The object's new last-modified time. `tracks.mtime_secs` must follow it:
     /// it is both the cover cache's validity key and the scanner's change key.
-    new_mtime: i64,
+    pub(crate) new_mtime: i64,
     /// Hash of the bytes actually uploaded, computed locally from the temp file.
-    new_hash: Option<String>,
+    pub(crate) new_hash: Option<String>,
 }
 
 /// Writes `update` into the track's file or object.
@@ -272,7 +272,7 @@ struct RemoteWrite {
 /// Local tracks are edited in place. Remote ones are fetched to a temp file,
 /// rewritten and re-uploaded, because both taggers need a seekable read-write
 /// file. Returns `Some(_)` only for remote tracks.
-async fn write_track_metadata(
+pub(crate) async fn write_track_metadata(
     state: &AppState,
     track_path: &str,
     update: &MetadataUpdate,
@@ -646,17 +646,195 @@ pub async fn rename_file(
     State(state): State<Arc<AppState>>,
     Json(body): Json<RenameBody>,
 ) -> Result<Json<OkResponse>, ApiError> {
-    let old_path = resolve_track(&state, id)?;
+    rename_track(&state, id, None, None, &body.new_path, body.overwrite).await?;
+    Ok(Json(OkResponse::new()))
+}
 
-    // A destination another track's row already holds cannot be renamed onto:
-    // the catalog keys tracks by path, so the update would fail after the file
-    // had already moved. Refuse before touching the disk, whatever `overwrite`
-    // says — overriding replaces an uncatalogued file, not another track.
+/// Error from the serialized rename section. `moved_without_catalog` is set
+/// when the storage outcome is unconfirmed after a move/copy was attempted;
+/// batch callers must keep such an entry visible to rollback rather than
+/// recording it as a simple pre-move failure.
+#[derive(Debug)]
+pub(crate) struct RenameError {
+    pub api: ApiError,
+    pub moved_without_catalog: bool,
+}
+
+impl RenameError {
+    fn bad_request(message: impl Into<String>) -> Self {
+        Self {
+            api: ApiError::bad_request(message.into()),
+            moved_without_catalog: false,
+        }
+    }
+
+    fn not_found(message: impl Into<String>) -> Self {
+        Self {
+            api: ApiError::not_found(message.into()),
+            moved_without_catalog: false,
+        }
+    }
+
+    fn internal(message: impl Into<String>) -> Self {
+        Self {
+            api: ApiError::from(message.into()),
+            moved_without_catalog: false,
+        }
+    }
+
+    fn unconfirmed(message: impl Into<String>) -> Self {
+        Self {
+            api: ApiError::from(message.into()),
+            moved_without_catalog: true,
+        }
+    }
+}
+
+impl From<String> for RenameError {
+    fn from(message: String) -> Self {
+        Self::internal(message)
+    }
+}
+
+/// Legacy single-track entry point. Smart Transform holds this same mutex for
+/// its whole batch and calls [`rename_track_locked`] directly.
+pub(crate) async fn rename_track(
+    state: &AppState,
+    id: i64,
+    expected_old_path: Option<&str>,
+    containment_root: Option<&str>,
+    new_path: &str,
+    overwrite: bool,
+) -> Result<(), ApiError> {
+    let _guard = state.rename_lock.lock().await;
+    rename_track_locked(
+        state,
+        id,
+        expected_old_path,
+        containment_root,
+        new_path,
+        overwrite,
+    )
+    .await
+    .map_err(|error| error.api)
+}
+
+fn local_path_exists(path: &path::Path) -> Result<bool, String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn update_catalog_path(
+    state: &AppState,
+    id: i64,
+    old_path: &str,
+    new_path: &str,
+) -> Result<(), String> {
+    let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
+    muorg_core::catalog::update_track_path_checked(&conn, id, old_path, new_path)
+}
+
+fn local_catalog_failure(
+    old_path: &str,
+    new_path: &str,
+    db_error: &str,
+) -> RenameError {
+    let compensation = (|| -> Result<(), String> {
+        if local_path_exists(path::Path::new(old_path))? {
+            return Err(format!(
+                "compensation destination already exists: {old_path}"
+            ));
+        }
+        std::fs::rename(new_path, old_path).map_err(|e| e.to_string())
+    })();
+    match compensation {
+        Ok(()) => RenameError::internal(format!(
+            "Catalog update failed: {db_error}; the file move was compensated"
+        )),
+        Err(compensation_error) => RenameError::unconfirmed(format!(
+            "Catalog update failed: {db_error}; the file may remain at {new_path}. \
+             Compensation also failed: {compensation_error}"
+        )),
+    }
+}
+
+async fn remote_catalog_failure(
+    remote: &crate::storage::RemoteStore,
+    old_key: &object_store::path::Path,
+    new_key: &object_store::path::Path,
+    old_path: &str,
+    new_path: &str,
+    db_error: &str,
+) -> RenameError {
+    use object_store::ObjectStoreExt;
+    let compensation = async {
+        match remote.store.head(old_key).await {
+            Ok(_) => Err(format!(
+                "compensation destination already exists: {old_path}"
+            )),
+            Err(object_store::Error::NotFound { .. }) => remote
+                .store
+                .rename(new_key, old_key)
+                .await
+                .map_err(|e| e.to_string()),
+            Err(error) => Err(format!("compensation HEAD failed: {error}")),
+        }
+    }
+    .await;
+    match compensation {
+        Ok(()) => RenameError::internal(format!(
+            "Catalog update failed: {db_error}; the object move was compensated"
+        )),
+        Err(compensation_error) => RenameError::unconfirmed(format!(
+            "Catalog update failed: {db_error}; the object may remain at {new_path}. \
+             Compensation also failed: {compensation_error}"
+        )),
+    }
+}
+
+/// Full check -> move -> catalog-update critical section. The caller must hold
+/// `state.rename_lock`; expected source/root values are verified again here,
+/// never resolved from a changed source outside the lock.
+pub(crate) async fn rename_track_locked(
+    state: &AppState,
+    id: i64,
+    expected_old_path: Option<&str>,
+    containment_root: Option<&str>,
+    new_path: &str,
+    overwrite: bool,
+) -> Result<(), RenameError> {
+    let (old_path, root_path) = {
+        let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
+        muorg_core::catalog::get_track_path_and_root_by_id(&conn, id)?
+            .ok_or_else(|| RenameError::not_found(format!("Track {id} not found")))?
+    };
+    if let Some(expected) = expected_old_path {
+        if old_path != expected {
+            return Err(RenameError::bad_request(format!(
+                "Track {id} changed from expected source {expected} before rename"
+            )));
+        }
+    }
+    if let Some(expected_root) = containment_root {
+        if root_path != expected_root {
+            return Err(RenameError::bad_request(format!(
+                "Track {id} changed roots before rename"
+            )));
+        }
+        crate::storage::path_safety::ensure_within_root(&root_path, &old_path, new_path)
+            .map_err(RenameError::bad_request)?;
+    }
+
+    // A destination another track's row already holds cannot be renamed onto,
+    // whatever `overwrite` says. This check is inside the same lock as the move.
     {
         let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
-        if let Some(other_id) = muorg_core::catalog::get_track_id_by_path(&conn, &body.new_path)? {
+        if let Some(other_id) = muorg_core::catalog::get_track_id_by_path(&conn, new_path)? {
             if other_id != id {
-                return Err(ApiError::bad_request(format!(
+                return Err(RenameError::bad_request(format!(
                     "Destination path is already used by track {other_id}"
                 )));
             }
@@ -664,66 +842,84 @@ pub async fn rename_file(
     }
 
     if let Some((remote, old_key)) = state.remotes.resolve(&old_path) {
-        // A rename is a copy+delete inside one bucket; crossing backends would
-        // be a transfer, which this endpoint does not do.
-        let new_key = match state.remotes.resolve(&body.new_path) {
-            Some((new_remote, k)) if new_remote.name == remote.name => k,
+        let new_key = match state.remotes.resolve(new_path) {
+            Some((new_remote, key)) if new_remote.name == remote.name => key,
             _ => {
-                return Err(ApiError::bad_request(
+                return Err(RenameError::bad_request(
                     "Cannot move a track between storage backends",
                 ))
             }
         };
         use object_store::ObjectStoreExt;
-        if remote.store.head(&new_key).await.is_ok() {
-            if !body.overwrite {
-                return Err(ApiError::bad_request(format!(
-                    "Destination already exists: {}",
-                    body.new_path
+        let destination_exists = match remote.store.head(&new_key).await {
+            Ok(_) => true,
+            Err(object_store::Error::NotFound { .. }) => false,
+            Err(error) => {
+                return Err(RenameError::internal(format!(
+                    "Rename failed: could not inspect destination {new_path}: {error}"
+                )))
+            }
+        };
+        if destination_exists {
+            if !overwrite {
+                return Err(RenameError::bad_request(format!(
+                    "Destination already exists: {new_path}"
                 )));
             }
             remote
                 .store
                 .delete(&new_key)
                 .await
-                .map_err(|e| format!("Rename failed: {e}"))?;
+                .map_err(|e| RenameError::internal(format!("Rename failed: {e}")))?;
         }
-        remote
-            .store
-            .rename(&old_key, &new_key)
-            .await
-            .map_err(|e| format!("Rename failed: {e}"))?;
-        let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
-        muorg_core::catalog::update_track_path(&conn, &old_path, &body.new_path)?;
-        return Ok(Json(OkResponse::new()));
+        if let Err(error) = remote.store.rename(&old_key, &new_key).await {
+            // Object-store rename is copy+delete on backends without an atomic
+            // move, so an error can happen after the destination was created.
+            return Err(RenameError::unconfirmed(format!(
+                "Rename failed with an unconfirmed storage outcome for {new_path}: {error}"
+            )));
+        }
+        if let Err(db_error) = update_catalog_path(state, id, &old_path, new_path) {
+            return Err(
+                remote_catalog_failure(&remote, &old_key, &new_key, &old_path, new_path, &db_error)
+                    .await,
+            );
+        }
+        return Ok(());
     }
 
-    if crate::storage::is_remote_uri(&body.new_path) {
-        return Err(ApiError::bad_request(
+    if crate::storage::is_remote_uri(&old_path) {
+        return Err(RenameError::internal(format!(
+            "Remote storage is not configured for {old_path}"
+        )));
+    }
+    if crate::storage::is_remote_uri(new_path) {
+        return Err(RenameError::bad_request(
             "Cannot move a track between storage backends",
         ));
     }
 
-    let new = path::Path::new(&body.new_path);
-    if new.exists() {
-        if !body.overwrite {
-            return Err(ApiError::bad_request(format!(
-                "Destination already exists: {}",
-                body.new_path
+    let new = path::Path::new(new_path);
+    if local_path_exists(new).map_err(RenameError::internal)? {
+        if !overwrite {
+            return Err(RenameError::bad_request(format!(
+                "Destination already exists: {new_path}"
             )));
         }
-        // std::fs::rename replaces silently on Unix but fails on Windows when
-        // the destination exists — remove first so an override behaves the
-        // same on every platform.
-        std::fs::remove_file(new).map_err(|e| e.to_string())?;
+        // Preserve the legacy endpoint's explicit overwrite behavior.
+        std::fs::remove_file(new)
+            .map_err(|e| RenameError::internal(format!("Rename failed: {e}")))?;
     }
     if let Some(parent) = new.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(parent)
+            .map_err(|e| RenameError::internal(format!("Rename failed: {e}")))?;
     }
-    std::fs::rename(&old_path, &body.new_path).map_err(|e| e.to_string())?;
-    let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
-    muorg_core::catalog::update_track_path(&conn, &old_path, &body.new_path)?;
-    Ok(Json(OkResponse::new()))
+    std::fs::rename(&old_path, new_path)
+        .map_err(|e| RenameError::internal(format!("Rename failed: {e}")))?;
+    if let Err(db_error) = update_catalog_path(state, id, &old_path, new_path) {
+        return Err(local_catalog_failure(&old_path, new_path, &db_error));
+    }
+    Ok(())
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -792,9 +988,27 @@ pub async fn check_rename(
         let taken = match state.remotes.resolve(&item.new_path) {
             Some((remote, key)) => {
                 use object_store::ObjectStoreExt;
-                remote.store.head(&key).await.is_ok()
+                match remote.store.head(&key).await {
+                    Ok(_) => true,
+                    Err(object_store::Error::NotFound { .. }) => false,
+                    Err(error) => {
+                        return Err(ApiError::from(format!(
+                            "Could not inspect rename destination {}: {error}",
+                            item.new_path
+                        )))
+                    }
+                }
             }
-            None => path::Path::new(&item.new_path).exists(),
+            None => match std::fs::symlink_metadata(&item.new_path) {
+                Ok(_) => true,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+                Err(error) => {
+                    return Err(ApiError::from(format!(
+                        "Could not inspect rename destination {}: {error}",
+                        item.new_path
+                    )))
+                }
+            },
         };
         if taken {
             collisions.push(RenameCollision {

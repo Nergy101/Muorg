@@ -12,6 +12,7 @@ import { useCastStore } from "../../stores/cast";
 import { usePlaylistStore } from "../../stores/playlists";
 import { usePlaylistAdd } from "../../composables/usePlaylistAdd";
 import * as castApi from "../../api/cast";
+import { cancelPendingPausedResume } from "../../state/playerControls";
 import { flacSeekOffset, peekPlayFuture, playHistory, stepBackPlayHistory } from "../../state/playback";
 import TrackAlbumArt from "../shared/TrackAlbumArt.vue";
 import VolumeControl from "./VolumeControl.vue";
@@ -152,6 +153,7 @@ function syncFromAudio() {
 }
 
 function seekTo(secs: number) {
+  cancelPendingPausedResume();
   const el = getAudio();
   currentTime.value = secs;
   if (isCasting.value) {
@@ -260,6 +262,7 @@ watch(
 function togglePlay() {
   const el = getAudio();
   if (!el) return;
+  cancelPendingPausedResume();
   if (el.paused) {
     el.play().catch(() => {});
     if (isCasting.value) castApi.castResume().catch(console.error);
@@ -351,6 +354,7 @@ function playPrevious() {
 function restart() {
   const el = getAudio();
   if (!el) return;
+  cancelPendingPausedResume();
   el.currentTime = 0;
   if (isPlaying.value) el.play().catch(() => {});
 }

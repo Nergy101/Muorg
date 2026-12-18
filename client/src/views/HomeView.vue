@@ -7,6 +7,8 @@ import { useAlbums } from "../composables/useAlbums";
 import { navigate, activeMix } from "../state/navigation";
 import { useSettingsStore } from "../stores/settings";
 import { useProfilesStore } from "../stores/profiles";
+import { useContinueListeningStore } from "../stores/continueListening";
+import ContinueListeningCard from "../components/ContinueListeningCard.vue";
 
 const settings = useSettingsStore();
 const profilesStore = useProfilesStore();
@@ -39,6 +41,7 @@ import { usePlaylistStore } from "../stores/playlists";
 import { albumIdentityKey } from "@shared/utils/albumIdentity";
 
 const store = useCatalogStore();
+const continueListening = useContinueListeningStore();
 const { tracks } = storeToRefs(store);
 // Home is not affected by the topbar search filter — always the full catalog.
 const albums = useAlbums(computed(() => store.tracks));
@@ -385,6 +388,15 @@ function openGenre(genre: string) {
         </button>
       </div>
     </section>
+
+    <ContinueListeningCard
+      v-if="continueListening.card"
+      :state="continueListening.card.state"
+      :track="continueListening.card.track"
+      :busy="continueListening.resuming"
+      @resume="continueListening.resume()"
+      @dismiss="continueListening.dismiss()"
+    />
 
     <!-- Recommended -->
     <section class="mb-6">

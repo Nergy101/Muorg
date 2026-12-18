@@ -6,9 +6,9 @@
     </div>
     <div :class="ROW">
       <div class="min-w-0 flex-1">
-        <p class="text-body-lg text-on-surface">Purge removed tracks</p>
+        <p class="text-body-lg text-on-surface">Purge soft-deleted tracks</p>
         <p class="text-body-sm text-on-surface-variant">
-          Permanently drops catalog rows for tracks already removed, bypassing the 30-day grace period
+          Permanently drops ordinary soft-deleted rows from any cause, bypassing the 30-day grace period
         </p>
       </div>
       <button
@@ -21,8 +21,8 @@
 
     <ConfirmDialog
       :open="confirmOpen"
-      title="Purge removed tracks?"
-      message="This permanently drops catalog rows for tracks whose folder was removed, bypassing the normal 30-day grace period. This cannot be undone."
+      title="Purge soft-deleted tracks?"
+      message="This permanently drops all ordinary soft-deleted catalog rows — including missing files, explicitly deleted tracks, and tracks from removed folders — bypassing the normal 30-day grace period. Archived duplicate resolutions are not purged. This cannot be undone."
       confirm-label="Purge"
       danger
       @confirm="onConfirmPurge"

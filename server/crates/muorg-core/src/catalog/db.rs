@@ -1,6 +1,9 @@
 use crate::metadata;
+use super::scan::{ScanReport, ScanSummary};
+use rusqlite::OptionalExtension;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::io::{Read as IoRead, Seek, SeekFrom};
 use std::path::Path;
 use walkdir::WalkDir;
@@ -15,7 +18,7 @@ pub struct Playlist {
     pub smart_rules: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CatalogTrack {
     pub id: i64,
@@ -37,6 +40,12 @@ pub struct CatalogTrack {
     pub rating: Option<i64>,
     pub play_count: i64,
     pub last_played_at: Option<i64>,
+    /// Set only for the explicit duplicate-resolution archive. The file stays
+    /// at `path`; `deleted_at` hides the row from all existing library reads.
+    pub archived_at: Option<i64>,
+    /// Soft-deletion marker. Archived rows carry both markers so GC can tell
+    /// them apart from ordinary deleted rows and never purge them.
+    pub deleted_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -186,6 +195,23 @@ fn schema_has_column(
     Ok(false)
 }
 
+/// SQL suffix for writes that must affect only live catalog rows. Keep the
+/// column checks for databases opened before either lifecycle marker existed.
+fn live_track_filter(conn: &rusqlite::Connection) -> Result<String, String> {
+    let mut conditions = Vec::new();
+    if schema_has_column(conn, "tracks", "deleted_at")? {
+        conditions.push("deleted_at IS NULL");
+    }
+    if schema_has_column(conn, "tracks", "archived_at")? {
+        conditions.push("archived_at IS NULL");
+    }
+    Ok(if conditions.is_empty() {
+        String::new()
+    } else {
+        format!(" AND {}", conditions.join(" AND "))
+    })
+}
+
 pub fn init_schema(conn: &rusqlite::Connection) -> Result<(), String> {
     conn.execute_batch("PRAGMA foreign_keys = ON;").map_err(|e| e.to_string())?;
     conn.execute_batch("PRAGMA journal_mode = WAL;").map_err(|e| e.to_string())?;
@@ -213,6 +239,17 @@ pub fn init_schema(conn: &rusqlite::Connection) -> Result<(), String> {
         conn.execute("ALTER TABLE tracks ADD COLUMN deleted_at INTEGER", [])
             .map_err(|e| e.to_string())?;
     }
+    // Explicit duplicate-resolution archive is distinct from ordinary soft
+    // deletion: both markers hide the row, but only deleted_at without
+    // archived_at is eligible for the 30-day GC and manual purge.
+    if !schema_has_column(conn, "tracks", "archived_at")? {
+        conn.execute("ALTER TABLE tracks ADD COLUMN archived_at INTEGER", [])
+            .map_err(|e| e.to_string())?;
+    }
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_tracks_archived ON tracks(archived_at);",
+    )
+    .map_err(|e| e.to_string())?;
     if !schema_has_column(conn, "roots", "deleted_at")? {
         conn.execute("ALTER TABLE roots ADD COLUMN deleted_at INTEGER", [])
             .map_err(|e| e.to_string())?;
@@ -337,6 +374,13 @@ pub fn init_schema(conn: &rusqlite::Connection) -> Result<(), String> {
         conn.execute("ALTER TABLE tracks ADD COLUMN file_size INTEGER", [])
             .map_err(|e| e.to_string())?;
     }
+    // Full Unix-epoch mtime in nanoseconds. NULL on legacy rows deliberately
+    // disables the unchanged-file fast path until one detailed scan refreshes
+    // it; mtime_secs remains for cover/cache and older caller compatibility.
+    if !schema_has_column(conn, "tracks", "mtime_nanos")? {
+        conn.execute("ALTER TABLE tracks ADD COLUMN mtime_nanos INTEGER", [])
+            .map_err(|e| e.to_string())?;
+    }
     // Server-side playlist pins (Q24), one row per pinned playlist.
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS playlist_pins (
@@ -396,7 +440,7 @@ pub fn init_schema(conn: &rusqlite::Connection) -> Result<(), String> {
         conn.execute_batch(
             "INSERT INTO fts_tracks(rowid, title, artist, album, album_artist, genre)
              SELECT id, title, artist, album, album_artist, genre
-             FROM tracks WHERE deleted_at IS NULL",
+             FROM tracks WHERE deleted_at IS NULL AND archived_at IS NULL",
         )
         .map_err(|e| e.to_string())?;
     }
@@ -445,7 +489,8 @@ pub fn update_track_hash(
 /// `(id, path)` of up to `limit` tracks with no content hash and an id greater
 /// than `after_id`, ordered by id. The startup backfill walks the table with
 /// this cursor: a row whose file is missing keeps its NULL hash but is not
-/// revisited, so the walk always terminates.
+/// revisited, so the walk always terminates. Archived rows are included so an
+/// existing file can be hashed without changing its path or lifecycle markers.
 pub fn tracks_missing_content_hash(
     conn: &rusqlite::Connection,
     after_id: i64,
@@ -485,13 +530,47 @@ pub fn set_track_content_hash(
     Ok(())
 }
 
+/// Number of ordinary soft-deleted rows awaiting purge. Archived duplicates
+/// are permanent tombstones until unarchived, not pending-purge work. Older
+/// schemas without lifecycle columns simply report no collectible rows.
+pub fn count_pending_purge_tracks(conn: &rusqlite::Connection) -> Result<i64, String> {
+    if !schema_has_column(conn, "tracks", "deleted_at")? {
+        return Ok(0);
+    }
+    let archived_filter = if schema_has_column(conn, "tracks", "archived_at")? {
+        " AND archived_at IS NULL"
+    } else {
+        ""
+    };
+    conn.query_row(
+        &format!(
+            "SELECT COUNT(*) FROM tracks \
+             WHERE deleted_at IS NOT NULL{archived_filter}"
+        ),
+        [],
+        |row| row.get(0),
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// Purge ordinary soft-deleted rows. Explicitly archived duplicates are
+/// permanent catalog tombstones until unarchived: neither this 30-day GC nor
+/// the immediate admin purge may remove them or their preserved file path.
 pub fn gc_deleted_tracks(
     conn: &rusqlite::Connection,
     older_than_secs: i64,
 ) -> Result<(), String> {
     let cutoff = now_secs()? - older_than_secs;
+    let archived_filter = if schema_has_column(conn, "tracks", "archived_at")? {
+        " AND archived_at IS NULL"
+    } else {
+        ""
+    };
     conn.execute(
-        "DELETE FROM tracks WHERE deleted_at IS NOT NULL AND deleted_at < ?1",
+        &format!(
+            "DELETE FROM tracks \
+             WHERE deleted_at IS NOT NULL AND deleted_at < ?1{archived_filter}"
+        ),
         [cutoff],
     )
     .map_err(|e| e.to_string())?;
@@ -505,13 +584,76 @@ pub fn gc_deleted_tracks(
     Ok(())
 }
 
-fn now_secs() -> Result<i64, String> {
+pub(crate) fn now_secs() -> Result<i64, String> {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .map_err(|_| "time error".to_string())
 }
 
+/// Prove that a root is registered and has not been removed. Scheduled and
+/// retry scans call this before creating a run or writing any catalog rows.
+pub fn require_active_root(
+    conn: &rusqlite::Connection,
+    root_path: &str,
+) -> Result<(), String> {
+    if schema_has_column(conn, "roots", "deleted_at")? {
+        let deleted_at: Option<Option<i64>> = conn
+            .query_row(
+                "SELECT deleted_at FROM roots WHERE path = ?1",
+                [root_path],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        match deleted_at {
+            None => Err("library root is not registered".to_string()),
+            Some(Some(_)) => Err("library root was removed".to_string()),
+            Some(None) => Ok(()),
+        }
+    } else {
+        let exists: i64 = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM roots WHERE path = ?1)",
+                [root_path],
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if exists == 0 {
+            Err("library root is not registered".to_string())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+fn require_active_root_id(
+    conn: &rusqlite::Connection,
+    root_id: i64,
+    roots_deleted_at_col: bool,
+) -> Result<(), String> {
+    let active: i64 = if roots_deleted_at_col {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM roots WHERE id = ?1 AND deleted_at IS NULL)",
+            [root_id],
+            |row| row.get(0),
+        )
+    } else {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM roots WHERE id = ?1)",
+            [root_id],
+            |row| row.get(0),
+        )
+    }
+    .map_err(|e| e.to_string())?;
+    if active == 0 {
+        Err("library root was removed".to_string())
+    } else {
+        Ok(())
+    }
+}
+
+/// Manual add-folder intentionally upserts and may resurrect a removed root.
 pub fn save_roots(conn: &rusqlite::Connection, paths: &[String]) -> Result<(), String> {
     let now = now_secs()?;
     let mut stmt = conn
@@ -522,6 +664,26 @@ pub fn save_roots(conn: &rusqlite::Connection, paths: &[String]) -> Result<(), S
         .map_err(|e| e.to_string())?;
     for p in paths {
         stmt.execute(rusqlite::params![p, now])
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Startup registration is insert-if-new: configured roots that a user already
+/// removed stay removed, and existing roots keep their original `added_at`.
+pub fn register_roots_if_new(
+    conn: &rusqlite::Connection,
+    paths: &[String],
+) -> Result<(), String> {
+    let now = now_secs()?;
+    let mut stmt = conn
+        .prepare(
+            "INSERT INTO roots (path, added_at) VALUES (?1, ?2) \
+             ON CONFLICT(path) DO NOTHING",
+        )
+        .map_err(|e| e.to_string())?;
+    for path in paths {
+        stmt.execute(rusqlite::params![path, now])
             .map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -547,7 +709,15 @@ pub fn load_tracks(conn: &rusqlite::Connection) -> Result<Vec<CatalogTrack>, Str
 
 pub fn count_tracks(conn: &rusqlite::Connection) -> Result<i64, String> {
     let deleted_at_col = schema_has_column(conn, "tracks", "deleted_at")?;
-    let filter = if deleted_at_col { " WHERE deleted_at IS NULL" } else { "" };
+    let archived_at_col = schema_has_column(conn, "tracks", "archived_at")?;
+    let mut conditions = Vec::new();
+    if deleted_at_col { conditions.push("deleted_at IS NULL"); }
+    if archived_at_col { conditions.push("archived_at IS NULL"); }
+    let filter = if conditions.is_empty() {
+        String::new()
+    } else {
+        format!(" WHERE {}", conditions.join(" AND "))
+    };
     conn.query_row(&format!("SELECT COUNT(*) FROM tracks{filter}"), [], |r| r.get(0))
         .map_err(|e| e.to_string())
 }
@@ -569,14 +739,46 @@ pub fn get_track_by_id(conn: &rusqlite::Connection, id: i64) -> Result<Option<Ca
     Ok(tracks.into_iter().next())
 }
 
+/// Load a row even when soft-deleted or archived. This is only for explicit
+/// archive management and resolve responses; normal library reads must use
+/// [`get_track_by_id`] so hidden rows stay hidden.
+pub fn get_track_by_id_including_hidden(
+    conn: &rusqlite::Connection,
+    id: i64,
+) -> Result<Option<CatalogTrack>, String> {
+    let tracks = load_tracks_filtered_mode(conn, Some(&[id]), None, true)?;
+    Ok(tracks.into_iter().next())
+}
+
 pub fn get_track_path_by_id(conn: &rusqlite::Connection, id: i64) -> Result<Option<String>, String> {
     let result = conn.query_row(
-        "SELECT path FROM tracks WHERE id = ?1 AND deleted_at IS NULL",
+        "SELECT path FROM tracks WHERE id = ?1 AND deleted_at IS NULL AND archived_at IS NULL",
         [id],
         |r| r.get::<_, String>(0),
     );
     match result {
         Ok(path) => Ok(Some(path)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Resolve a live track together with the root that must contain any Smart
+/// Transform destination. Keeping the root lookup in the catalog avoids
+/// trusting a client-supplied path or choosing an unrelated configured root.
+pub fn get_track_path_and_root_by_id(
+    conn: &rusqlite::Connection,
+    id: i64,
+) -> Result<Option<(String, String)>, String> {
+    let result = conn.query_row(
+        "SELECT t.path, r.path FROM tracks t
+         JOIN roots r ON r.id = t.root_id
+         WHERE t.id = ?1 AND t.deleted_at IS NULL AND t.archived_at IS NULL",
+        [id],
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+    );
+    match result {
+        Ok(row) => Ok(Some(row)),
         Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
         Err(e) => Err(e.to_string()),
     }
@@ -593,7 +795,7 @@ pub fn delete_track(conn: &rusqlite::Connection, id: i64) -> Result<bool, String
     }
     let removed = conn
         .execute(
-            "DELETE FROM tracks WHERE id = ?1 AND deleted_at IS NULL",
+            "DELETE FROM tracks WHERE id = ?1 AND deleted_at IS NULL AND archived_at IS NULL",
             [id],
         )
         .map_err(|e| e.to_string())?;
@@ -631,7 +833,7 @@ pub fn find_track_id_by_metadata(
     let mut stmt = conn
         .prepare(
             "SELECT id, album, duration_secs FROM tracks
-             WHERE deleted_at IS NULL
+             WHERE deleted_at IS NULL AND archived_at IS NULL
                AND lower(title) = lower(?1)
                AND lower(coalesce(artist, '')) = lower(?2)",
         )
@@ -671,7 +873,7 @@ pub fn get_track_path_and_mtime_by_id(
     id: i64,
 ) -> Result<Option<(String, i64)>, String> {
     let result = conn.query_row(
-        "SELECT path, mtime_secs FROM tracks WHERE id = ?1 AND deleted_at IS NULL",
+        "SELECT path, mtime_secs FROM tracks WHERE id = ?1 AND deleted_at IS NULL AND archived_at IS NULL",
         [id],
         |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
     );
@@ -688,7 +890,7 @@ pub fn get_track_mtime_by_path(
     path: &str,
 ) -> Result<Option<i64>, String> {
     let result = conn.query_row(
-        "SELECT mtime_secs FROM tracks WHERE path = ?1 AND deleted_at IS NULL",
+        "SELECT mtime_secs FROM tracks WHERE path = ?1 AND deleted_at IS NULL AND archived_at IS NULL",
         [path],
         |r| r.get::<_, i64>(0),
     );
@@ -704,10 +906,17 @@ pub fn update_track_mtime(
     path: &str,
     mtime_secs: i64,
 ) -> Result<(), String> {
-    conn.execute(
-        "UPDATE tracks SET mtime_secs = ?1 WHERE path = ?2",
-        rusqlite::params![mtime_secs, path],
-    )
+    if schema_has_column(conn, "tracks", "mtime_nanos")? {
+        conn.execute(
+            "UPDATE tracks SET mtime_secs = ?1, mtime_nanos = NULL WHERE path = ?2",
+            rusqlite::params![mtime_secs, path],
+        )
+    } else {
+        conn.execute(
+            "UPDATE tracks SET mtime_secs = ?1 WHERE path = ?2",
+            rusqlite::params![mtime_secs, path],
+        )
+    }
     .map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -715,16 +924,26 @@ pub fn update_track_mtime(
 fn load_tracks_filtered(
     conn: &rusqlite::Connection,
     id_order: Option<&[i64]>,
+    pagination: Option<(i64, i64)>,
+) -> Result<Vec<CatalogTrack>, String> {
+    load_tracks_filtered_mode(conn, id_order, pagination, false)
+}
+
+fn load_tracks_filtered_mode(
+    conn: &rusqlite::Connection,
+    id_order: Option<&[i64]>,
     pagination: Option<(i64, i64)>, // (limit, offset)
+    include_hidden: bool,
 ) -> Result<Vec<CatalogTrack>, String> {
     let has_cover_col = schema_has_column(conn, "tracks", "has_cover")?;
     let featuring_col = schema_has_column(conn, "tracks", "featuring")?;
     let deleted_at_col = schema_has_column(conn, "tracks", "deleted_at")?;
+    let archived_at_col = schema_has_column(conn, "tracks", "archived_at")?;
     let rating_col = schema_has_column(conn, "tracks", "rating")?;
     let play_count_col = schema_has_column(conn, "tracks", "play_count")?;
     let last_played_at_col = schema_has_column(conn, "tracks", "last_played_at")?;
 
-    let mut cols: Vec<&str> = Vec::with_capacity(20);
+    let mut cols: Vec<&str> = Vec::with_capacity(22);
     cols.extend_from_slice(&["id", "path", "root_id", "title", "artist", "album", "album_artist"]);
     let feat_idx: Option<usize> = if featuring_col {
         let i = cols.len(); cols.push("featuring"); Some(i)
@@ -742,23 +961,43 @@ fn load_tracks_filtered(
     let last_played_idx: Option<usize> = if last_played_at_col {
         let i = cols.len(); cols.push("last_played_at"); Some(i)
     } else { None };
+    let archived_idx: Option<usize> = if archived_at_col {
+        let i = cols.len(); cols.push("archived_at"); Some(i)
+    } else { None };
+    let deleted_idx: Option<usize> = if deleted_at_col {
+        let i = cols.len(); cols.push("deleted_at"); Some(i)
+    } else { None };
 
     let year_base: usize = if featuring_col { 8 } else { 7 };
 
+    let mut hidden_conditions = Vec::new();
+    if !include_hidden {
+        if deleted_at_col { hidden_conditions.push("deleted_at IS NULL"); }
+        if archived_at_col { hidden_conditions.push("archived_at IS NULL"); }
+    }
+    let where_filter = if hidden_conditions.is_empty() {
+        String::new()
+    } else {
+        format!(" WHERE {}", hidden_conditions.join(" AND "))
+    };
+    let and_filter = if hidden_conditions.is_empty() {
+        String::new()
+    } else {
+        format!(" AND {}", hidden_conditions.join(" AND "))
+    };
+
     let mut sql = match id_order {
         None => {
-            let filter = if deleted_at_col { " WHERE deleted_at IS NULL" } else { "" };
             format!(
                 "SELECT {} FROM tracks{} ORDER BY artist, album, track_number, title, id",
-                cols.join(", "), filter
+                cols.join(", "), where_filter
             )
         }
         Some(ids) => {
             let placeholders = ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
-            let del = if deleted_at_col { " AND deleted_at IS NULL" } else { "" };
             format!(
                 "SELECT {} FROM tracks WHERE id IN ({}){}",
-                cols.join(", "), placeholders, del
+                cols.join(", "), placeholders, and_filter
             )
         }
     };
@@ -777,6 +1016,8 @@ fn load_tracks_filtered(
             .and_then(|i| r.get::<_, i64>(i).ok())
             .unwrap_or(0);
         let last_played_at = last_played_idx.and_then(|i| r.get::<_, Option<i64>>(i).ok().flatten());
+        let archived_at = archived_idx.and_then(|i| r.get::<_, Option<i64>>(i).ok().flatten());
+        let deleted_at = deleted_idx.and_then(|i| r.get::<_, Option<i64>>(i).ok().flatten());
         Ok(CatalogTrack {
             id: r.get(0)?,
             path: r.get(1)?,
@@ -797,6 +1038,8 @@ fn load_tracks_filtered(
             rating,
             play_count,
             last_played_at,
+            archived_at,
+            deleted_at,
         })
     };
 
@@ -831,6 +1074,16 @@ fn format_from_path(path: &Path) -> Option<&'static str> {
         .map(metadata::AudioFormat::as_str)
 }
 
+/// The row-level result used by detailed scans. `Skipped` is used for an
+/// archived row (which must stay hidden) or an update suppressed by a lifecycle
+/// filter; unchanged files are normally filtered before reaching the upsert.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanUpsertOutcome {
+    Inserted,
+    Updated,
+    Skipped,
+}
+
 /// One track as observed by a scanner, ready to be upserted.
 pub struct ScannedTrack<'a> {
     /// Local absolute path or `remote://` URI, stored verbatim.
@@ -849,17 +1102,122 @@ pub struct ScannedTrack<'a> {
     pub meta: &'a metadata::TrackMetadata,
 }
 
+/// The persisted identity used to avoid re-reading an unchanged file. New
+/// rows store full Unix-epoch nanoseconds in `mtime_nanos`; NULL means legacy
+/// and never qualifies for the fast path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrackScanIdentity {
+    pub mtime_secs: i64,
+    pub mtime_nanos: Option<i64>,
+    pub file_size: Option<i64>,
+}
+
+impl TrackScanIdentity {
+    pub fn matches(
+        &self,
+        mtime_secs: i64,
+        mtime_nanos: Option<i64>,
+        file_size: i64,
+    ) -> bool {
+        self.mtime_secs == mtime_secs
+            && self.mtime_nanos.is_some()
+            && self.mtime_nanos == mtime_nanos
+            && self.file_size == Some(file_size)
+    }
+}
+
+pub fn mtime_nanos_from_parts(seconds: i64, subsecond_nanos: u32) -> Option<i64> {
+    seconds
+        .checked_mul(1_000_000_000)
+        .and_then(|nanos| nanos.checked_add(i64::from(subsecond_nanos)))
+}
+
+fn load_scan_identities_for_root(
+    conn: &rusqlite::Connection,
+    root_id: i64,
+    deleted_at_col: bool,
+    archived_at_col: bool,
+    file_size_col: bool,
+    mtime_nanos_col: bool,
+) -> Result<HashMap<String, TrackScanIdentity>, String> {
+    let mut conditions = vec!["root_id = ?1".to_string()];
+    if deleted_at_col {
+        conditions.push("deleted_at IS NULL".to_string());
+    }
+    if archived_at_col {
+        conditions.push("archived_at IS NULL".to_string());
+    }
+    let size_expr = if file_size_col { "file_size" } else { "NULL" };
+    let nanos_expr = if mtime_nanos_col {
+        "mtime_nanos"
+    } else {
+        "NULL"
+    };
+    let sql = format!(
+        "SELECT path, mtime_secs, {nanos_expr}, {size_expr} FROM tracks \
+         WHERE {}",
+        conditions.join(" AND ")
+    );
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([root_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                TrackScanIdentity {
+                    mtime_secs: row.get(1)?,
+                    mtime_nanos: row.get(2)?,
+                    file_size: row.get(3)?,
+                },
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut identities = HashMap::new();
+    for row in rows {
+        let (path, identity) = row.map_err(|e| e.to_string())?;
+        identities.insert(path, identity);
+    }
+    Ok(identities)
+}
+
+/// Load all live identities for a root in one short DB section. Schema flags
+/// and the root id are resolved once per scan, not once per file.
+pub fn load_scan_identities(
+    conn: &rusqlite::Connection,
+    root_path: &str,
+) -> Result<HashMap<String, TrackScanIdentity>, String> {
+    require_active_root(conn, root_path)?;
+    let root_id: i64 = conn
+        .query_row("SELECT id FROM roots WHERE path = ?1", [root_path], |row| {
+            row.get(0)
+        })
+        .map_err(|e| e.to_string())?;
+    load_scan_identities_for_root(
+        conn,
+        root_id,
+        schema_has_column(conn, "tracks", "deleted_at")?,
+        schema_has_column(conn, "tracks", "archived_at")?,
+        schema_has_column(conn, "tracks", "file_size")?,
+        schema_has_column(conn, "tracks", "mtime_nanos")?,
+    )
+}
+
 /// Per-root upsert context: resolves the root id and schema capability flags
 /// once, then applies the move/rename detection to each scanned track.
 pub struct RootUpsert<'c> {
     conn: &'c rusqlite::Connection,
     root_id: i64,
     featuring_col: bool,
+    deleted_at_col: bool,
+    archived_at_col: bool,
+    roots_deleted_at_col: bool,
+    file_size_col: bool,
+    mtime_nanos_col: bool,
     use_smart_upsert: bool,
 }
 
 impl<'c> RootUpsert<'c> {
     pub fn new(conn: &'c rusqlite::Connection, root_path: &str) -> Result<Self, String> {
+        require_active_root(conn, root_path)?;
         let root_id: i64 = conn
             .query_row("SELECT id FROM roots WHERE path = ?1", [root_path], |r| {
                 r.get(0)
@@ -867,24 +1225,124 @@ impl<'c> RootUpsert<'c> {
             .map_err(|e| e.to_string())?;
         let featuring_col = schema_has_column(conn, "tracks", "featuring")?;
         let deleted_at_col = schema_has_column(conn, "tracks", "deleted_at")?;
+        let archived_at_col = schema_has_column(conn, "tracks", "archived_at")?;
+        let roots_deleted_at_col = schema_has_column(conn, "roots", "deleted_at")?;
+        let file_size_col = schema_has_column(conn, "tracks", "file_size")?;
+        let mtime_nanos_col = schema_has_column(conn, "tracks", "mtime_nanos")?;
         let content_hash_col = schema_has_column(conn, "tracks", "content_hash")?;
         Ok(Self {
             conn,
             root_id,
             featuring_col,
+            deleted_at_col,
+            archived_at_col,
+            roots_deleted_at_col,
+            file_size_col,
+            mtime_nanos_col,
             use_smart_upsert: deleted_at_col && content_hash_col,
         })
     }
 
-    /// Inserts or updates one track. On a schema with soft deletes and content
-    /// hashes this reuses an existing row when the track merely moved, so
-    /// playlists, ratings and play counts survive a rename: exact
-    /// `root_id + path`, then the same path in any root, then an identical
-    /// content hash, then a matching path suffix with the same file size.
+    /// Persist only a scanner-observed hash on an archived row. In particular,
+    /// do not refresh tags, mtime, path, or either lifecycle marker: a scan of
+    /// the preserved file must not make it live again.
+    fn backfill_archived_hash(&self, id: i64, hash: Option<&str>) -> Result<(), String> {
+        if let Some(hash) = hash {
+            self.conn
+                .execute(
+                    "UPDATE tracks SET content_hash = ?1
+                     WHERE id = ?2 AND archived_at IS NOT NULL AND content_hash IS NULL",
+                    rusqlite::params![hash, id],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// True when this scanned object is the preserved file of an archived row.
+    /// Path and hash matching prevent reinsertion at a new local/remote path.
+    /// When an archived row's hash is unknown, the same conservative
+    /// file_size + root-relative path-suffix evidence used by live move
+    /// detection is enough to keep a moved file hidden.
+    fn archived_match(
+        &self,
+        path: &str,
+        hash: Option<&str>,
+        file_size: Option<i64>,
+    ) -> Result<bool, String> {
+        if !self.archived_at_col { return Ok(false); }
+        let by_path: Option<i64> = self.conn
+            .query_row(
+                "SELECT id FROM tracks WHERE path = ?1 AND archived_at IS NOT NULL LIMIT 1",
+                [path],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if let Some(id) = by_path {
+            self.backfill_archived_hash(id, hash)?;
+            return Ok(true);
+        }
+        if self.use_smart_upsert {
+            if let Some(hash) = hash {
+                let by_hash: i64 = self.conn
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM tracks WHERE content_hash = ?1 AND archived_at IS NOT NULL)",
+                        [hash],
+                        |r| r.get(0),
+                    )
+                    .map_err(|e| e.to_string())?;
+                if by_hash != 0 { return Ok(true); }
+            }
+            if let Some(size) = file_size {
+                let by_suffix: i64 = self.conn
+                    .query_row(
+                        "SELECT EXISTS(
+                             SELECT 1 FROM tracks t
+                             JOIN roots r ON r.id = t.root_id
+                             WHERE t.archived_at IS NOT NULL
+                               AND t.content_hash IS NULL
+                               AND t.file_size IS NOT NULL
+                               AND t.file_size = ?2
+                               AND ?1 LIKE '%' || SUBSTR(t.path, LENGTH(r.path) + 2)
+                         )",
+                        rusqlite::params![path, size],
+                        |r| r.get(0),
+                    )
+                    .map_err(|e| e.to_string())?;
+                if by_suffix != 0 { return Ok(true); }
+            }
+        }
+        Ok(false)
+    }
+
+    /// Compatibility wrapper for callers that only need the upsert to succeed.
     pub fn upsert(&self, t: &ScannedTrack<'_>) -> Result<(), String> {
+        self.upsert_detailed(t).map(|_| ())
+    }
+
+    /// Compatibility wrapper for scanners that only have second-resolution
+    /// mtimes. Writing through it clears the fine-grained identity so the next
+    /// detailed scan reads the file once rather than trusting stale nanos.
+    pub fn upsert_detailed(&self, t: &ScannedTrack<'_>) -> Result<ScanUpsertOutcome, String> {
+        self.upsert_detailed_with_mtime_nanos(t, None)
+    }
+
+    /// Inserts or updates one track and reports whether a row was inserted,
+    /// updated, or deliberately skipped. On a schema with soft deletes and
+    /// content hashes this reuses an existing row when the track merely moved,
+    /// so playlists, ratings and play counts survive a rename: exact
+    /// `root_id + path`, then the same path in any active root, then an identical
+    /// content hash, then a matching path suffix with the same file size.
+    pub fn upsert_detailed_with_mtime_nanos(
+        &self,
+        t: &ScannedTrack<'_>,
+        mtime_nanos: Option<i64>,
+    ) -> Result<ScanUpsertOutcome, String> {
         let conn = self.conn;
         let root_id = self.root_id;
         let featuring_col = self.featuring_col;
+        require_active_root_id(conn, root_id, self.roots_deleted_at_col)?;
         let ScannedTrack { path: path_str, format, mtime_secs, content_hash: hash, file_size, has_cover, meta } = *t;
 
         if self.use_smart_upsert {
@@ -897,32 +1355,69 @@ impl<'c> RootUpsert<'c> {
                 .ok();
 
             if let Some(track_id) = by_path {
-                return update_track_row(conn, track_id, root_id, path_str, meta, format, mtime_secs, file_size, has_cover, hash, featuring_col);
+                if self.archived_at_col {
+                    let archived: i64 = conn
+                        .query_row(
+                            "SELECT EXISTS(SELECT 1 FROM tracks WHERE id = ?1 AND archived_at IS NOT NULL)",
+                            [track_id],
+                            |r| r.get(0),
+                        )
+                        .map_err(|e| e.to_string())?;
+                    if archived != 0 {
+                        self.backfill_archived_hash(track_id, hash)?;
+                        return Ok(ScanUpsertOutcome::Skipped);
+                    }
+                }
+                return update_track_row(conn, track_id, root_id, path_str, meta, format, mtime_secs, mtime_nanos, file_size, has_cover, hash, featuring_col, self.archived_at_col, self.mtime_nanos_col)
+                    .map(|changed| if changed { ScanUpsertOutcome::Updated } else { ScanUpsertOutcome::Skipped });
             }
 
+            // An exact live row was handled above, so the keeper still scans
+            // normally even when its archived duplicate has the same hash.
+            if self.archived_match(path_str, hash, file_size)? { return Ok(ScanUpsertOutcome::Skipped); }
+
+            let archive_filter = if self.archived_at_col { " AND archived_at IS NULL" } else { "" };
+            let active_source_filter = if self.roots_deleted_at_col {
+                " AND root_id IN (SELECT id FROM roots WHERE deleted_at IS NULL)"
+            } else {
+                ""
+            };
+            let active_source_alias_filter = if self.roots_deleted_at_col {
+                " AND r.deleted_at IS NULL"
+            } else {
+                ""
+            };
             let by_path_any_root: Option<i64> = conn
                 .query_row(
-                    "SELECT id FROM tracks WHERE path = ?1 AND deleted_at IS NOT NULL LIMIT 1",
+                    &format!(
+                        "SELECT id FROM tracks \
+                         WHERE path = ?1 AND deleted_at IS NOT NULL{archive_filter}{active_source_filter} LIMIT 1"
+                    ),
                     [path_str],
                     |r| r.get(0),
                 )
                 .ok();
 
             if let Some(track_id) = by_path_any_root {
-                return update_track_row(conn, track_id, root_id, path_str, meta, format, mtime_secs, file_size, has_cover, hash, featuring_col);
+                return update_track_row(conn, track_id, root_id, path_str, meta, format, mtime_secs, mtime_nanos, file_size, has_cover, hash, featuring_col, self.archived_at_col, self.mtime_nanos_col)
+                    .map(|changed| if changed { ScanUpsertOutcome::Updated } else { ScanUpsertOutcome::Skipped });
             }
 
             if let Some(h) = hash {
                 let by_hash: Option<i64> = conn
                     .query_row(
-                        "SELECT id FROM tracks WHERE content_hash = ?1 AND deleted_at IS NOT NULL LIMIT 1",
+                        &format!(
+                            "SELECT id FROM tracks \
+                             WHERE content_hash = ?1 AND deleted_at IS NOT NULL{archive_filter}{active_source_filter} LIMIT 1"
+                        ),
                         [h],
                         |r| r.get(0),
                     )
                     .ok();
 
                 if let Some(track_id) = by_hash {
-                    return update_track_row(conn, track_id, root_id, path_str, meta, format, mtime_secs, file_size, has_cover, hash, featuring_col);
+                    return update_track_row(conn, track_id, root_id, path_str, meta, format, mtime_secs, mtime_nanos, file_size, has_cover, hash, featuring_col, self.archived_at_col, self.mtime_nanos_col)
+                    .map(|changed| if changed { ScanUpsertOutcome::Updated } else { ScanUpsertOutcome::Skipped });
                 }
             }
 
@@ -935,15 +1430,17 @@ impl<'c> RootUpsert<'c> {
             let by_suffix: Option<i64> = match file_size {
                 Some(size) => conn
                     .query_row(
-                        "SELECT t.id FROM tracks t \
-                         JOIN roots r ON r.id = t.root_id \
-                         WHERE t.deleted_at IS NOT NULL \
-                         AND t.content_hash IS NULL \
-                         AND t.file_size IS NOT NULL \
-                         AND t.file_size = ?2 \
-                         AND ?1 LIKE '%' || SUBSTR(t.path, LENGTH(r.path) + 2) \
-                         ORDER BY LENGTH(t.path) DESC \
-                         LIMIT 1",
+                        &format!(
+                            "SELECT t.id FROM tracks t \
+                             JOIN roots r ON r.id = t.root_id \
+                             WHERE t.deleted_at IS NOT NULL{archive_filter}{active_source_alias_filter} \
+                             AND t.content_hash IS NULL \
+                             AND t.file_size IS NOT NULL \
+                             AND t.file_size = ?2 \
+                             AND ?1 LIKE '%' || SUBSTR(t.path, LENGTH(r.path) + 2) \
+                             ORDER BY LENGTH(t.path) DESC \
+                             LIMIT 1"
+                        ),
                         rusqlite::params![path_str, size],
                         |r| r.get(0),
                     )
@@ -952,12 +1449,25 @@ impl<'c> RootUpsert<'c> {
             };
 
             if let Some(track_id) = by_suffix {
-                return update_track_row(conn, track_id, root_id, path_str, meta, format, mtime_secs, file_size, has_cover, hash, featuring_col);
+                return update_track_row(conn, track_id, root_id, path_str, meta, format, mtime_secs, mtime_nanos, file_size, has_cover, hash, featuring_col, self.archived_at_col, self.mtime_nanos_col)
+                    .map(|changed| if changed { ScanUpsertOutcome::Updated } else { ScanUpsertOutcome::Skipped });
             }
 
-            return insert_track_row(conn, root_id, path_str, meta, format, mtime_secs, file_size, has_cover, hash, featuring_col);
+            return insert_track_row(conn, root_id, path_str, meta, format, mtime_secs, mtime_nanos, file_size, has_cover, hash, featuring_col, self.mtime_nanos_col)
+                .map(|_| ScanUpsertOutcome::Inserted);
         }
 
+        // Legacy schemas cannot move-detect, but must still never replace an
+        // archived row through INSERT OR REPLACE.
+        if self.archived_match(path_str, hash, file_size)? { return Ok(ScanUpsertOutcome::Skipped); }
+
+        let existed: i64 = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM tracks WHERE root_id = ?1 AND path = ?2)",
+                rusqlite::params![root_id, path_str],
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())?;
         let insert_sql = if featuring_col {
             "INSERT OR REPLACE INTO tracks (root_id, path, title, artist, album, album_artist, featuring, year, genre, track_number, disc_number, duration_secs, format, mtime_secs, has_cover) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"
         } else {
@@ -986,7 +1496,11 @@ impl<'c> RootUpsert<'c> {
                 .map_err(|e| e.to_string())?;
         }
         write_track_lyrics(conn, conn.last_insert_rowid(), meta)?;
-        Ok(())
+        Ok(if existed != 0 {
+            ScanUpsertOutcome::Updated
+        } else {
+            ScanUpsertOutcome::Inserted
+        })
     }
 }
 
@@ -1000,12 +1514,13 @@ pub fn sweep_missing_tracks(
     root_path: &str,
     present: &std::collections::HashSet<String>,
 ) -> Result<u64, String> {
+    require_active_root(conn, root_path)?;
     let root_id: i64 = conn
         .query_row("SELECT id FROM roots WHERE path = ?1", [root_path], |r| r.get(0))
         .map_err(|e| e.to_string())?;
     let deleted_at_col = schema_has_column(conn, "tracks", "deleted_at")?;
     let mut stmt = conn
-        .prepare("SELECT id, path FROM tracks WHERE root_id = ?1 AND deleted_at IS NULL")
+        .prepare("SELECT id, path FROM tracks WHERE root_id = ?1 AND deleted_at IS NULL AND archived_at IS NULL")
         .map_err(|e| e.to_string())?;
     let rows: Vec<(i64, String)> = stmt
         .query_map([root_id], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -1039,56 +1554,191 @@ pub fn sweep_missing_tracks(
     Ok(removed)
 }
 
+/// Compatibility wrapper retaining the original `u64` return type. Detailed
+/// callers should use [`scan_and_insert_detailed`] to distinguish inserts from
+/// updates and to receive unreadable-file failures.
 pub fn scan_and_insert(conn: &rusqlite::Connection, root_path: &str) -> Result<u64, String> {
-    let up = RootUpsert::new(conn, root_path)?;
-    let mut count = 0u64;
+    let summary = scan_and_insert_detailed(conn, root_path)?;
+    Ok(summary.added + summary.updated)
+}
 
-    for entry in WalkDir::new(root_path)
-        .follow_links(false)
-        .into_iter()
-        .filter_map(|e| e.ok())
+/// Check the root itself before walking or sweeping. The Unix mode-bit check
+/// is intentionally conservative: even a privileged process must not treat a
+/// directory with no read/traverse bits as a valid empty library.
+fn ensure_readable_directory(root_path: &str) -> Result<(), String> {
+    let root = Path::new(root_path);
+    let meta = std::fs::metadata(root)
+        .map_err(|error| format!("cannot access library root {root_path}: {error}"))?;
+    if !meta.is_dir() {
+        return Err(format!("library root is not a directory: {root_path}"));
+    }
+    #[cfg(unix)]
     {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = meta.permissions().mode();
+        if mode & 0o444 == 0 || mode & 0o111 == 0 {
+            return Err(format!("library root is not readable: {root_path}"));
+        }
+    }
+    let mut entries = std::fs::read_dir(root)
+        .map_err(|error| format!("cannot list library root {root_path}: {error}"))?;
+    if let Some(entry) = entries.next() {
+        entry
+            .map_err(|error| format!("cannot list library root {root_path}: {error}"))?;
+    }
+    Ok(())
+}
+
+fn local_mtime(meta: &std::fs::Metadata) -> Result<(i64, Option<i64>), String> {
+    let modified = meta.modified().map_err(|error| error.to_string())?;
+    match modified.duration_since(std::time::UNIX_EPOCH) {
+        Ok(duration) => {
+            let seconds = i64::try_from(duration.as_secs()).unwrap_or(i64::MAX);
+            let nanos = mtime_nanos_from_parts(seconds, duration.subsec_nanos());
+            Ok((seconds, nanos))
+        }
+        // Preserve the legacy pre-epoch seconds fallback, but disable the fast
+        // path because a full non-negative nanosecond identity is unavailable.
+        Err(_) => Ok((0, None)),
+    }
+}
+
+/// Walk one local root without ever allowing an incomplete walk to authorize
+/// removals. Filesystem/tag/hash failures are collected in the summary; a
+/// root-level or traversal error also sets `root_error` and preserves any
+/// partial counts collected before the error.
+pub fn scan_and_insert_report(
+    conn: &rusqlite::Connection,
+    root_path: &str,
+) -> Result<ScanReport, String> {
+    require_active_root(conn, root_path)?;
+    if let Err(error) = ensure_readable_directory(root_path) {
+        return Ok(ScanReport::root_failure(root_path, error));
+    }
+
+    let up = RootUpsert::new(conn, root_path)?;
+    let identities = load_scan_identities_for_root(
+        conn,
+        up.root_id,
+        up.deleted_at_col,
+        up.archived_at_col,
+        up.file_size_col,
+        up.mtime_nanos_col,
+    )?;
+    let mut report = ScanReport::new(ScanSummary::default());
+
+    for entry in WalkDir::new(root_path).follow_links(false) {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                let path = error
+                    .path()
+                    .unwrap_or_else(|| Path::new(root_path))
+                    .display()
+                    .to_string();
+                report.summary.record_failure(path, error.to_string());
+                report.removal_safe = false;
+                if report.root_error.is_none() {
+                    report.root_error = Some(format!(
+                        "directory traversal incomplete for {root_path}: {error}"
+                    ));
+                }
+                continue;
+            }
+        };
         let path = entry.path();
-        if !path.is_file() {
+        if !entry.file_type().is_file() {
             continue;
         }
         let format = match format_from_path(path) {
-            Some(f) => f,
+            Some(format) => format,
             None => continue,
         };
-        let path_str = path.to_str().ok_or("Invalid path encoding")?.to_string();
-        let fs_meta = std::fs::metadata(path).ok();
-        let mtime_secs = fs_meta
-            .as_ref()
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        let file_size = fs_meta.map(|m| m.len() as i64);
-
-        let meta = match metadata::read_metadata(path) {
-            Ok(m) => m,
-            Err(_) => continue,
+        let path_str = match path.to_str() {
+            Some(path) => path.to_string(),
+            None => {
+                report
+                    .summary
+                    .record_failure(path.display().to_string(), "Invalid path encoding");
+                continue;
+            }
+        };
+        let fs_meta = match std::fs::metadata(path) {
+            Ok(meta) => meta,
+            Err(error) => {
+                report.summary.record_failure(path_str, error.to_string());
+                continue;
+            }
+        };
+        let (mtime_secs, mtime_nanos) = match local_mtime(&fs_meta) {
+            Ok(identity) => identity,
+            Err(error) => {
+                report.summary.record_failure(path_str, error);
+                continue;
+            }
+        };
+        let file_size = match i64::try_from(fs_meta.len()) {
+            Ok(size) => size,
+            Err(_) => {
+                report
+                    .summary
+                    .record_failure(path_str, "file is too large for the catalog");
+                continue;
+            }
         };
 
+        if identities.get(&path_str).is_some_and(|old| {
+            old.matches(mtime_secs, mtime_nanos, file_size)
+        }) {
+            continue;
+        }
+
+        let meta = match metadata::read_metadata(path) {
+            Ok(meta) => meta,
+            Err(error) => {
+                report.summary.record_failure(path_str, error.to_string());
+                continue;
+            }
+        };
         let hash = if up.use_smart_upsert {
-            compute_content_hash(path).ok()
+            match compute_content_hash(path) {
+                Ok(hash) => Some(hash),
+                Err(error) => {
+                    report.summary.record_failure(path_str, error);
+                    continue;
+                }
+            }
         } else {
             None
         };
 
-        up.upsert(&ScannedTrack {
-            path: &path_str,
-            format,
-            mtime_secs,
-            content_hash: hash.as_deref(),
-            file_size,
-            has_cover: meta.picture_base64.as_ref().is_some_and(|s| !s.is_empty()),
-            meta: &meta,
-        })?;
-        count += 1;
+        match up.upsert_detailed_with_mtime_nanos(
+            &ScannedTrack {
+                path: &path_str,
+                format,
+                mtime_secs,
+                content_hash: hash.as_deref(),
+                file_size: Some(file_size),
+                has_cover: meta.picture_base64.as_ref().is_some_and(|s| !s.is_empty()),
+                meta: &meta,
+            },
+            mtime_nanos,
+        )? {
+            ScanUpsertOutcome::Inserted => report.summary.added += 1,
+            ScanUpsertOutcome::Updated => report.summary.updated += 1,
+            ScanUpsertOutcome::Skipped => {}
+        }
     }
-    Ok(count)
+    Ok(report)
+}
+
+/// Compatibility detailed wrapper. Per-file failures remain a successful
+/// summary; fatal root/traversal failures remain errors for older callers.
+pub fn scan_and_insert_detailed(
+    conn: &rusqlite::Connection,
+    root_path: &str,
+) -> Result<ScanSummary, String> {
+    scan_and_insert_report(conn, root_path)?.into_detailed_result()
 }
 
 /// Writes (or clears) a track's stored lyrics from scanned metadata. An
@@ -1158,11 +1808,14 @@ fn update_track_row(
     meta: &metadata::TrackMetadata,
     format: &str,
     mtime_secs: i64,
+    mtime_nanos: Option<i64>,
     file_size: Option<i64>,
     has_cover: bool,
     content_hash: Option<&str>,
     featuring_col: bool,
-) -> Result<(), String> {
+    archived_at_col: bool,
+    mtime_nanos_col: bool,
+) -> Result<bool, String> {
     let mut sets: Vec<&str> = vec![
         "deleted_at = NULL",
         "root_id = ?",
@@ -1183,13 +1836,26 @@ fn update_track_row(
     if featuring_col {
         sets.push("featuring = ?");
     }
+    if mtime_nanos_col {
+        sets.push("mtime_nanos = ?");
+    }
     if file_size.is_some() {
         sets.push("file_size = ?");
     }
     if content_hash.is_some() {
         sets.push("content_hash = ?");
     }
-    let sql = format!("UPDATE tracks SET {} WHERE id = ?", sets.join(", "));
+    let archive_filter = if archived_at_col {
+        " AND archived_at IS NULL"
+    } else {
+        ""
+    };
+    // deleted_at is intentionally cleared for ordinary move detection, but an
+    // archived row can never be revived by a scanner.
+    let sql = format!(
+        "UPDATE tracks SET {} WHERE id = ?{archive_filter}",
+        sets.join(", ")
+    );
 
     let mut params: Vec<rusqlite::types::Value> = vec![
         rusqlite::types::Value::Integer(root_id),
@@ -1210,6 +1876,9 @@ fn update_track_row(
     if featuring_col {
         params.push(meta.featuring.clone().map(rusqlite::types::Value::Text).unwrap_or(rusqlite::types::Value::Null));
     }
+    if mtime_nanos_col {
+        params.push(mtime_nanos.map(rusqlite::types::Value::Integer).unwrap_or(rusqlite::types::Value::Null));
+    }
     if let Some(size) = file_size {
         params.push(rusqlite::types::Value::Integer(size));
     }
@@ -1219,10 +1888,12 @@ fn update_track_row(
     params.push(rusqlite::types::Value::Integer(track_id));
 
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
-    stmt.execute(rusqlite::params_from_iter(params.iter()))
+    let changed = stmt
+        .execute(rusqlite::params_from_iter(params.iter()))
         .map_err(|e| e.to_string())?;
+    if changed == 0 { return Ok(false); }
     write_track_lyrics(conn, track_id, meta)?;
-    Ok(())
+    Ok(true)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1233,10 +1904,12 @@ fn insert_track_row(
     meta: &metadata::TrackMetadata,
     format: &str,
     mtime_secs: i64,
+    mtime_nanos: Option<i64>,
     file_size: Option<i64>,
     has_cover: bool,
     content_hash: Option<&str>,
     featuring_col: bool,
+    mtime_nanos_col: bool,
 ) -> Result<(), String> {
     let mut cols = vec![
         "root_id", "path", "title", "artist", "album", "album_artist",
@@ -1244,6 +1917,7 @@ fn insert_track_row(
         "format", "mtime_secs", "has_cover", "created_at",
     ];
     if featuring_col { cols.push("featuring"); }
+    if mtime_nanos_col { cols.push("mtime_nanos"); }
     if file_size.is_some() { cols.push("file_size"); }
     if content_hash.is_some() { cols.push("content_hash"); }
     let placeholders: Vec<&str> = (0..cols.len()).map(|_| "?").collect();
@@ -1274,6 +1948,9 @@ fn insert_track_row(
     if featuring_col {
         params.push(meta.featuring.clone().map(rusqlite::types::Value::Text).unwrap_or(rusqlite::types::Value::Null));
     }
+    if mtime_nanos_col {
+        params.push(mtime_nanos.map(rusqlite::types::Value::Integer).unwrap_or(rusqlite::types::Value::Null));
+    }
     if let Some(size) = file_size {
         params.push(rusqlite::types::Value::Integer(size));
     }
@@ -1289,41 +1966,218 @@ fn insert_track_row(
     Ok(())
 }
 
+/// Compatibility wrapper for Tauri and other existing callers. The legacy
+/// rows-written value is always added + updated, never added alone.
 pub fn rescan_root(conn: &rusqlite::Connection, root_path: &str) -> Result<u64, String> {
-    let count = scan_and_insert(conn, root_path)?;
+    let summary = rescan_root_detailed(conn, root_path)?;
+    Ok(summary.added + summary.updated)
+}
+
+/// Detailed local rescan with explicit removal-safety metadata for the shared
+/// server coordinator. A failed walk/list never reaches the removal sweep.
+pub fn rescan_root_report(
+    conn: &rusqlite::Connection,
+    root_path: &str,
+) -> Result<ScanReport, String> {
+    let mut report = scan_and_insert_report(conn, root_path)?;
+    if !report.removal_safe || report.root_error.is_some() {
+        report.summary.removed = 0;
+        return Ok(report);
+    }
+
+    let sweep = sweep_missing_local_tracks_report(conn, root_path)?;
+    report.summary.removed = sweep.summary.removed;
+    report.summary.failures.extend(sweep.summary.failures);
+    report.summary.failed = report.summary.failures.len() as u64;
+    if sweep.root_error.is_some() {
+        report.root_error = sweep.root_error;
+        report.removal_safe = false;
+    }
+    Ok(report)
+}
+
+pub fn rescan_root_detailed(
+    conn: &rusqlite::Connection,
+    root_path: &str,
+) -> Result<ScanSummary, String> {
+    rescan_root_report(conn, root_path)?.into_detailed_result()
+}
+
+/// Roll back the whole sweep when the root is or becomes unavailable, or when
+/// metadata errors coincide with a large removal set. This conservative guard
+/// is deliberately independent of the number of rows in the library.
+const MAX_REMOVALS_WITH_ERRORS: u64 = 10;
+
+pub fn sweep_missing_local_tracks_report(
+    conn: &rusqlite::Connection,
+    root_path: &str,
+) -> Result<ScanReport, String> {
+    require_active_root(conn, root_path)?;
+    if let Err(error) = ensure_readable_directory(root_path) {
+        return Ok(ScanReport::root_failure(root_path, error));
+    }
     let root_id: i64 = conn
-        .query_row("SELECT id FROM roots WHERE path = ?1", [root_path], |r| r.get(0))
+        .query_row("SELECT id FROM roots WHERE path = ?1", [root_path], |row| {
+            row.get(0)
+        })
         .map_err(|e| e.to_string())?;
     let deleted_at_col = schema_has_column(conn, "tracks", "deleted_at")?;
-    let mut stmt = conn
-        .prepare("SELECT id, path FROM tracks WHERE root_id = ?1 AND deleted_at IS NULL")
-        .map_err(|e| e.to_string())?;
-    let rows: Vec<(i64, String)> = stmt
-        .query_map([root_id], |r| Ok((r.get(0)?, r.get(1)?)))
-        .map_err(|e| e.to_string())?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
+    let archived_at_col = schema_has_column(conn, "tracks", "archived_at")?;
+    let mut conditions = vec!["root_id = ?1".to_string()];
     if deleted_at_col {
-        let now = now_secs()?;
-        let mut soft_del = conn
-            .prepare("UPDATE tracks SET deleted_at = ?1 WHERE id = ?2")
-            .map_err(|e| e.to_string())?;
-        for (id, path) in rows {
-            if !Path::new(&path).exists() {
-                soft_del.execute(rusqlite::params![now, id]).map_err(|e| e.to_string())?;
-            }
+        conditions.push("deleted_at IS NULL".to_string());
+    }
+    if archived_at_col {
+        conditions.push("archived_at IS NULL".to_string());
+    }
+    let live_filter = conditions.join(" AND ");
+    let mutation_filter = {
+        let mut filters = Vec::new();
+        if deleted_at_col {
+            filters.push("deleted_at IS NULL");
         }
-    } else {
-        let mut del = conn
-            .prepare("DELETE FROM tracks WHERE id = ?1")
+        if archived_at_col {
+            filters.push("archived_at IS NULL");
+        }
+        if filters.is_empty() {
+            String::new()
+        } else {
+            format!(" AND {}", filters.join(" AND "))
+        }
+    };
+    let rows: Vec<(i64, String)> = {
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT id, path FROM tracks WHERE {live_filter}"
+            ))
             .map_err(|e| e.to_string())?;
-        for (id, path) in rows {
-            if !Path::new(&path).exists() {
-                del.execute([id]).map_err(|e| e.to_string())?;
+        let mapped = stmt
+            .query_map([root_id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(|e| e.to_string())?;
+        mapped
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?
+    };
+
+    // Filesystem I/O stays outside the write transaction. Only IDs confirmed
+    // missing while the root was readable are collected here.
+    let mut report = ScanReport::new(ScanSummary::default());
+    let mut missing = Vec::new();
+    for (id, path) in rows {
+        match std::fs::metadata(&path) {
+            Ok(meta) if meta.is_file() => continue,
+            Ok(_) => {
+                report.summary.record_failure(
+                    path,
+                    "catalog path is no longer a regular file; keeping the row",
+                );
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if let Err(root_error) = ensure_readable_directory(root_path) {
+                    report.summary.record_failure(root_path, root_error.clone());
+                    report.root_error = Some(root_error);
+                    report.removal_safe = false;
+                    return Ok(report);
+                }
+                missing.push(id);
+            }
+            Err(error) => {
+                // Permission, I/O, not-a-directory, and all other metadata
+                // errors are not evidence of absence.
+                report.summary.record_failure(path, error.to_string());
             }
         }
     }
-    Ok(count)
+    if let Err(error) = ensure_readable_directory(root_path) {
+        report.summary.record_failure(root_path, error.clone());
+        report.root_error = Some(error);
+        report.removal_safe = false;
+        return Ok(report);
+    }
+    if !report.summary.failures.is_empty() && missing.len() as u64 > MAX_REMOVALS_WITH_ERRORS {
+        let error = format!(
+            "removal aborted: metadata errors coincided with {} missing files",
+            missing.len()
+        );
+        report.summary.record_failure(root_path, error.clone());
+        report.root_error = Some(error);
+        report.removal_safe = false;
+        return Ok(report);
+    }
+    if missing.is_empty() {
+        return Ok(report);
+    }
+
+    let mutation_sql = if deleted_at_col {
+        format!("UPDATE tracks SET deleted_at = ?1 WHERE id = ?2{mutation_filter}")
+    } else {
+        format!("DELETE FROM tracks WHERE id = ?1{mutation_filter}")
+    };
+    conn.execute_batch("BEGIN IMMEDIATE")
+        .map_err(|e| e.to_string())?;
+    let outcome = (|| -> Result<ScanReport, String> {
+        if let Err(error) = require_active_root(conn, root_path) {
+            report.summary.record_failure(root_path, error.clone());
+            report.root_error = Some(error);
+            report.removal_safe = false;
+            return Ok(report);
+        }
+        if let Err(error) = ensure_readable_directory(root_path) {
+            report.summary.record_failure(root_path, error.clone());
+            report.root_error = Some(error);
+            report.removal_safe = false;
+            return Ok(report);
+        }
+        let now = now_secs()?;
+        for id in missing {
+            let changed = if deleted_at_col {
+                conn.execute(&mutation_sql, rusqlite::params![now, id])
+            } else {
+                conn.execute(&mutation_sql, [id])
+            }
+            .map_err(|e| e.to_string())?;
+            report.summary.removed += changed as u64;
+        }
+        // A root that disappeared while rows were being written invalidates
+        // the whole sweep; the match below rolls back every removal.
+        if let Err(error) = ensure_readable_directory(root_path) {
+            report.summary.record_failure(root_path, error.clone());
+            report.root_error = Some(error);
+            report.removal_safe = false;
+        }
+        Ok(report)
+    })();
+
+    match outcome {
+        Ok(report) if report.root_error.is_none() => {
+            if let Err(error) = conn.execute_batch("COMMIT") {
+                let _ = conn.execute_batch("ROLLBACK");
+                return Err(error.to_string());
+            }
+            Ok(report)
+        }
+        Ok(mut report) => {
+            conn.execute_batch("ROLLBACK")
+                .map_err(|e| e.to_string())?;
+            report.summary.removed = 0;
+            Ok(report)
+        }
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
+    }
+}
+
+/// Numeric compatibility wrapper. Detailed callers use the report so metadata
+/// failures are not lost; fatal root errors remain errors here.
+pub fn sweep_missing_local_tracks(
+    conn: &rusqlite::Connection,
+    root_path: &str,
+) -> Result<u64, String> {
+    Ok(sweep_missing_local_tracks_report(conn, root_path)?
+        .into_detailed_result()?
+        .removed)
 }
 
 pub fn remove_root(conn: &rusqlite::Connection, root_path: &str) -> Result<(), String> {
@@ -1332,10 +2186,15 @@ pub fn remove_root(conn: &rusqlite::Connection, root_path: &str) -> Result<(), S
         .map_err(|e| e.to_string())?;
     let deleted_at_col = schema_has_column(conn, "tracks", "deleted_at")?;
     let roots_deleted_at_col = schema_has_column(conn, "roots", "deleted_at")?;
+    let archive_filter = if schema_has_column(conn, "tracks", "archived_at")? {
+        " AND archived_at IS NULL"
+    } else {
+        ""
+    };
     if deleted_at_col && roots_deleted_at_col {
         let now = now_secs()?;
         conn.execute(
-            "UPDATE tracks SET deleted_at = ?1 WHERE root_id = ?2",
+            &format!("UPDATE tracks SET deleted_at = ?1 WHERE root_id = ?2{archive_filter}"),
             rusqlite::params![now, root_id],
         ).map_err(|e| e.to_string())?;
         conn.execute(
@@ -1343,7 +2202,10 @@ pub fn remove_root(conn: &rusqlite::Connection, root_path: &str) -> Result<(), S
             rusqlite::params![now, root_id],
         ).map_err(|e| e.to_string())?;
     } else {
-        conn.execute("DELETE FROM tracks WHERE root_id = ?1", [root_id])
+        conn.execute(
+            &format!("DELETE FROM tracks WHERE root_id = ?1{archive_filter}"),
+            [root_id],
+        )
             .map_err(|e| e.to_string())?;
         conn.execute("DELETE FROM roots WHERE id = ?1", [root_id])
             .map_err(|e| e.to_string())?;
@@ -1377,7 +2239,7 @@ pub fn load_playlists(conn: &rusqlite::Connection) -> Result<Vec<Playlist>, Stri
         "SELECT p.id, p.name, COUNT(t.id) as track_count, p.icon, p.smart_rules \
          FROM playlists p \
          LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id \
-         LEFT JOIN tracks t ON t.id = pt.track_id AND t.deleted_at IS NULL \
+         LEFT JOIN tracks t ON t.id = pt.track_id AND t.deleted_at IS NULL AND t.archived_at IS NULL \
          GROUP BY p.id, p.name, p.icon, p.smart_rules \
          ORDER BY p.sort_order, p.created_at"
     } else {
@@ -1511,18 +2373,33 @@ pub fn set_playlist_pins(conn: &rusqlite::Connection, ids: &[i64]) -> Result<(),
         .copied()
         .filter(|id| seen.insert(*id))
         .collect();
-    conn.execute_batch("BEGIN DEFERRED").map_err(|e| e.to_string())?;
-    conn.execute("DELETE FROM playlist_pins", [])
+    conn.execute_batch("BEGIN DEFERRED")
         .map_err(|e| e.to_string())?;
-    let mut stmt = conn
-        .prepare("INSERT INTO playlist_pins (playlist_id, position) VALUES (?1, ?2)")
-        .map_err(|e| e.to_string())?;
-    for (i, id) in unique.iter().enumerate() {
-        stmt.execute(rusqlite::params![id, i as i64])
+    let result = (|| -> Result<(), String> {
+        conn.execute("DELETE FROM playlist_pins", [])
             .map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("INSERT INTO playlist_pins (playlist_id, position) VALUES (?1, ?2)")
+            .map_err(|e| e.to_string())?;
+        for (i, id) in unique.iter().enumerate() {
+            stmt.execute(rusqlite::params![id, i as i64])
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            if let Err(error) = conn.execute_batch("COMMIT") {
+                let _ = conn.execute_batch("ROLLBACK");
+                return Err(error.to_string());
+            }
+            Ok(())
+        }
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
     }
-    conn.execute_batch("COMMIT").map_err(|e| e.to_string())?;
-    Ok(())
 }
 
 pub fn get_playlist_tracks(conn: &rusqlite::Connection, playlist_id: i64) -> Result<Vec<i64>, String> {
@@ -1604,6 +2481,35 @@ pub fn update_track_metadata(
     path: &str,
     update: &crate::metadata::MetadataUpdate,
 ) -> Result<(), String> {
+    update_track_metadata_inner(
+        conn,
+        update,
+        "path",
+        rusqlite::types::Value::Text(path.to_string()),
+    )
+}
+
+/// Id-scoped form for operations where two roots may legitimately contain the
+/// same path. It shares the exact field mapping with the existing path helper.
+pub(crate) fn update_track_metadata_by_id(
+    conn: &rusqlite::Connection,
+    id: i64,
+    update: &crate::metadata::MetadataUpdate,
+) -> Result<(), String> {
+    update_track_metadata_inner(
+        conn,
+        update,
+        "id",
+        rusqlite::types::Value::Integer(id),
+    )
+}
+
+fn update_track_metadata_inner(
+    conn: &rusqlite::Connection,
+    update: &crate::metadata::MetadataUpdate,
+    where_column: &str,
+    where_value: rusqlite::types::Value,
+) -> Result<(), String> {
     let mut sets = Vec::new();
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
 
@@ -1653,8 +2559,12 @@ pub fn update_track_metadata(
 
     if sets.is_empty() { return Ok(()); }
 
-    let sql = format!("UPDATE tracks SET {} WHERE path = ?", sets.join(", "));
-    params.push(rusqlite::types::Value::Text(path.to_string()));
+    let hidden_filter = live_track_filter(conn)?;
+    let sql = format!(
+        "UPDATE tracks SET {} WHERE {where_column} = ?{hidden_filter}",
+        sets.join(", ")
+    );
+    params.push(where_value);
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
     stmt.execute(rusqlite::params_from_iter(params.iter()))
         .map_err(|e| e.to_string())?;
@@ -1671,13 +2581,29 @@ pub fn batch_update_track_metadata(
     if updates.is_empty() {
         return Ok(());
     }
-    // Use a deferred transaction to batch all updates
-    conn.execute_batch("BEGIN DEFERRED").map_err(|e| e.to_string())?;
-    for (path, update) in updates {
-        update_track_metadata(conn, path, update)?;
+    // Use a deferred transaction to batch all updates. The closure scope drops
+    // each statement before commit and gives every error one rollback path.
+    conn.execute_batch("BEGIN DEFERRED")
+        .map_err(|e| e.to_string())?;
+    let result = (|| -> Result<(), String> {
+        for (path, update) in updates {
+            update_track_metadata(conn, path, update)?;
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            if let Err(error) = conn.execute_batch("COMMIT") {
+                let _ = conn.execute_batch("ROLLBACK");
+                return Err(error.to_string());
+            }
+            Ok(())
+        }
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
     }
-    conn.execute_batch("COMMIT").map_err(|e| e.to_string())?;
-    Ok(())
 }
 
 pub fn set_track_rating(conn: &rusqlite::Connection, path: &str, rating: Option<i64>) -> Result<(), String> {
@@ -1694,14 +2620,17 @@ pub fn set_track_rating_event(
     rating: Option<i64>,
     client_event_id: Option<&str>,
 ) -> Result<(), String> {
+    let hidden_filter = live_track_filter(conn)?;
     conn.execute(
-        "UPDATE tracks SET rating = ?1 WHERE path = ?2",
+        &format!("UPDATE tracks SET rating = ?1 WHERE path = ?2{hidden_filter}"),
         rusqlite::params![rating, path],
     ).map_err(|e| e.to_string())?;
     // Keep the timestamped history (Wrapped: ratings given over time). A
     // cleared rating is recorded with a NULL value so the timeline knows.
+    // Hidden/archived paths are a no-op, matching record_play_event: neither
+    // the current rating nor durable history may be mutated behind the library.
     if let Ok(track_id) = conn.query_row(
-        "SELECT id FROM tracks WHERE path = ?1",
+        &format!("SELECT id FROM tracks WHERE path = ?1{hidden_filter}"),
         [path],
         |r| r.get::<_, i64>(0),
     ) {
@@ -1720,6 +2649,31 @@ pub fn update_track_path(conn: &rusqlite::Connection, old_path: &str, new_path: 
         "UPDATE tracks SET path = ?1 WHERE path = ?2",
         rusqlite::params![new_path, old_path],
     ).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Checked rename update used by the serialized move critical section. The id
+/// and expected old path prevent a stale resolver from updating a different
+/// generation of the track, and `rows_affected == 1` makes a silent no-op an
+/// error that can trigger compensation after the file move.
+pub fn update_track_path_checked(
+    conn: &rusqlite::Connection,
+    id: i64,
+    old_path: &str,
+    new_path: &str,
+) -> Result<(), String> {
+    let changed = conn
+        .execute(
+            "UPDATE tracks SET path = ?1
+             WHERE id = ?2 AND path = ?3 AND deleted_at IS NULL AND archived_at IS NULL",
+            rusqlite::params![new_path, id, old_path],
+        )
+        .map_err(|e| e.to_string())?;
+    if changed != 1 {
+        return Err(format!(
+            "Track {id} changed from expected path {old_path} before its catalog update"
+        ));
+    }
     Ok(())
 }
 
@@ -1811,7 +2765,7 @@ pub fn record_play_event(
     );
     let track: Option<TrackRow> = conn
         .query_row(
-            "SELECT id, duration_secs, artist, album, genre, year FROM tracks WHERE path = ?1 AND deleted_at IS NULL",
+            "SELECT id, duration_secs, artist, album, genre, year FROM tracks WHERE path = ?1 AND deleted_at IS NULL AND archived_at IS NULL",
             [path],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
         )
@@ -2035,89 +2989,107 @@ pub fn delete_profile(conn: &rusqlite::Connection, id: i64) -> Result<(), String
     if count <= 1 {
         return Err("The last profile cannot be deleted".to_string());
     }
-    conn.execute_batch("BEGIN DEFERRED").map_err(|e| e.to_string())?;
-    conn.execute("UPDATE play_history SET profile_id = 1 WHERE profile_id = ?1", [id])
+    conn.execute_batch("BEGIN DEFERRED")
         .map_err(|e| e.to_string())?;
-    // Merge the per-profile daily rollup rows into the default profile's so
-    // the weekly graph keeps its history after the profile is gone.
-    conn.execute(
-        "INSERT INTO play_history_daily_profiles (day_unix, profile_id, plays, listening_secs)
-         SELECT day_unix, 1, plays, listening_secs
-         FROM play_history_daily_profiles WHERE profile_id = ?1
-         ON CONFLICT(day_unix, profile_id) DO UPDATE SET
-            plays = plays + excluded.plays,
-            listening_secs = listening_secs + excluded.listening_secs",
-        [id],
-    )
-    .map_err(|e| e.to_string())?;
-    conn.execute(
-        "DELETE FROM play_history_daily_profiles WHERE profile_id = ?1",
-        [id],
-    )
-    .map_err(|e| e.to_string())?;
-    // Merge the Wrapped rollups into the default profile too, so year-end
-    // stats survive the profile being deleted.
-    conn.execute(
-        "INSERT INTO play_history_weekly_profiles (week_unix, profile_id, plays, listening_secs)
-         SELECT week_unix, 1, plays, listening_secs
-         FROM play_history_weekly_profiles WHERE profile_id = ?1
-         ON CONFLICT(week_unix, profile_id) DO UPDATE SET
-            plays = plays + excluded.plays,
-            listening_secs = listening_secs + excluded.listening_secs",
-        [id],
-    )
-    .map_err(|e| e.to_string())?;
-    conn.execute(
-        "DELETE FROM play_history_weekly_profiles WHERE profile_id = ?1",
-        [id],
-    )
-    .map_err(|e| e.to_string())?;
-    conn.execute(
-        "INSERT INTO play_hour_year_profiles (year, profile_id, weekday, hour, plays, listening_secs)
-         SELECT year, 1, weekday, hour, plays, listening_secs
-         FROM play_hour_year_profiles WHERE profile_id = ?1
-         ON CONFLICT(year, profile_id, weekday, hour) DO UPDATE SET
-            plays = plays + excluded.plays,
-            listening_secs = listening_secs + excluded.listening_secs",
-        [id],
-    )
-    .map_err(|e| e.to_string())?;
-    conn.execute(
-        "DELETE FROM play_hour_year_profiles WHERE profile_id = ?1",
-        [id],
-    )
-    .map_err(|e| e.to_string())?;
-    conn.execute(
-        "INSERT INTO play_rollup_entities (month_unix, profile_id, entity_type, entity_key, seconds, plays)
-         SELECT month_unix, 1, entity_type, entity_key, seconds, plays
-         FROM play_rollup_entities WHERE profile_id = ?1
-         ON CONFLICT(month_unix, profile_id, entity_type, entity_key) DO UPDATE SET
-            seconds = seconds + excluded.seconds,
-            plays = plays + excluded.plays",
-        [id],
-    )
-    .map_err(|e| e.to_string())?;
-    conn.execute(
-        "DELETE FROM play_rollup_entities WHERE profile_id = ?1",
-        [id],
-    )
-    .map_err(|e| e.to_string())?;
-    // Keep the earliest first-play date when both profiles discovered it.
-    conn.execute(
-        "INSERT INTO discoveries (profile_id, entity_type, entity_key, first_played_at)
-         SELECT 1, entity_type, entity_key, first_played_at
-         FROM discoveries WHERE profile_id = ?1
-         ON CONFLICT(profile_id, entity_type, entity_key) DO UPDATE SET
-            first_played_at = MIN(discoveries.first_played_at, excluded.first_played_at)",
-        [id],
-    )
-    .map_err(|e| e.to_string())?;
-    conn.execute("DELETE FROM discoveries WHERE profile_id = ?1", [id])
+    let result = (|| -> Result<(), String> {
+        conn.execute(
+            "UPDATE play_history SET profile_id = 1 WHERE profile_id = ?1",
+            [id],
+        )
         .map_err(|e| e.to_string())?;
-    conn.execute("DELETE FROM profiles WHERE id = ?1", [id])
+        // Merge the per-profile daily rollup rows into the default profile's so
+        // the weekly graph keeps its history after the profile is gone.
+        conn.execute(
+            "INSERT INTO play_history_daily_profiles (day_unix, profile_id, plays, listening_secs)
+             SELECT day_unix, 1, plays, listening_secs
+             FROM play_history_daily_profiles WHERE profile_id = ?1
+             ON CONFLICT(day_unix, profile_id) DO UPDATE SET
+                plays = plays + excluded.plays,
+                listening_secs = listening_secs + excluded.listening_secs",
+            [id],
+        )
         .map_err(|e| e.to_string())?;
-    conn.execute_batch("COMMIT").map_err(|e| e.to_string())?;
-    Ok(())
+        conn.execute(
+            "DELETE FROM play_history_daily_profiles WHERE profile_id = ?1",
+            [id],
+        )
+        .map_err(|e| e.to_string())?;
+        // Merge the Wrapped rollups into the default profile too, so year-end
+        // stats survive the profile being deleted.
+        conn.execute(
+            "INSERT INTO play_history_weekly_profiles (week_unix, profile_id, plays, listening_secs)
+             SELECT week_unix, 1, plays, listening_secs
+             FROM play_history_weekly_profiles WHERE profile_id = ?1
+             ON CONFLICT(week_unix, profile_id) DO UPDATE SET
+                plays = plays + excluded.plays,
+                listening_secs = listening_secs + excluded.listening_secs",
+            [id],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM play_history_weekly_profiles WHERE profile_id = ?1",
+            [id],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO play_hour_year_profiles (year, profile_id, weekday, hour, plays, listening_secs)
+             SELECT year, 1, weekday, hour, plays, listening_secs
+             FROM play_hour_year_profiles WHERE profile_id = ?1
+             ON CONFLICT(year, profile_id, weekday, hour) DO UPDATE SET
+                plays = plays + excluded.plays,
+                listening_secs = listening_secs + excluded.listening_secs",
+            [id],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM play_hour_year_profiles WHERE profile_id = ?1",
+            [id],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO play_rollup_entities (month_unix, profile_id, entity_type, entity_key, seconds, plays)
+             SELECT month_unix, 1, entity_type, entity_key, seconds, plays
+             FROM play_rollup_entities WHERE profile_id = ?1
+             ON CONFLICT(month_unix, profile_id, entity_type, entity_key) DO UPDATE SET
+                seconds = seconds + excluded.seconds,
+                plays = plays + excluded.plays",
+            [id],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM play_rollup_entities WHERE profile_id = ?1",
+            [id],
+        )
+        .map_err(|e| e.to_string())?;
+        // Keep the earliest first-play date when both profiles discovered it.
+        conn.execute(
+            "INSERT INTO discoveries (profile_id, entity_type, entity_key, first_played_at)
+             SELECT 1, entity_type, entity_key, first_played_at
+             FROM discoveries WHERE profile_id = ?1
+             ON CONFLICT(profile_id, entity_type, entity_key) DO UPDATE SET
+                first_played_at = MIN(discoveries.first_played_at, excluded.first_played_at)",
+            [id],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM discoveries WHERE profile_id = ?1", [id])
+            .map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM profiles WHERE id = ?1", [id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            if let Err(error) = conn.execute_batch("COMMIT") {
+                let _ = conn.execute_batch("ROLLBACK");
+                return Err(error.to_string());
+            }
+            Ok(())
+        }
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
+    }
 }
 
 // ── Play history ──────────────────────────────────────────────────────────
@@ -2789,7 +3761,15 @@ pub fn load_most_played_profile(
 /// Newest tracks first (created_at, falling back to mtime).
 pub fn load_recently_added(conn: &rusqlite::Connection, limit: i64) -> Result<Vec<CatalogTrack>, String> {
     let deleted_at_col = schema_has_column(conn, "tracks", "deleted_at")?;
-    let filter = if deleted_at_col { " WHERE deleted_at IS NULL" } else { "" };
+    let archived_at_col = schema_has_column(conn, "tracks", "archived_at")?;
+    let mut conditions = Vec::new();
+    if deleted_at_col { conditions.push("deleted_at IS NULL"); }
+    if archived_at_col { conditions.push("archived_at IS NULL"); }
+    let filter = if conditions.is_empty() {
+        String::new()
+    } else {
+        format!(" WHERE {}", conditions.join(" AND "))
+    };
     let mut stmt = conn
         .prepare(&format!(
             "SELECT id FROM tracks{filter} \
@@ -2838,7 +3818,15 @@ pub struct LibraryStats {
 
 pub fn get_library_stats(conn: &rusqlite::Connection) -> Result<LibraryStats, String> {
     let deleted_at_col = schema_has_column(conn, "tracks", "deleted_at")?;
-    let filter = if deleted_at_col { "WHERE deleted_at IS NULL" } else { "" };
+    let archived_at_col = schema_has_column(conn, "tracks", "archived_at")?;
+    let mut conditions = Vec::new();
+    if deleted_at_col { conditions.push("deleted_at IS NULL"); }
+    if archived_at_col { conditions.push("archived_at IS NULL"); }
+    let filter = if conditions.is_empty() {
+        String::new()
+    } else {
+        format!("WHERE {}", conditions.join(" AND "))
+    };
     let sql = format!(
         "SELECT COUNT(*), \
             COUNT(DISTINCT LOWER(TRIM(COALESCE(artist, '')))), \
@@ -2890,6 +3878,7 @@ fn build_smart_where(
     let rules: Vec<SmartRule> =
         serde_json::from_str(rules_json).map_err(|e| format!("Invalid rules: {e}"))?;
     let deleted_at_col = schema_has_column(conn, "tracks", "deleted_at")?;
+    let archived_at_col = schema_has_column(conn, "tracks", "archived_at")?;
     let mut field_order: Vec<String> = Vec::new();
     let mut field_groups: std::collections::HashMap<String, Vec<(String, Option<rusqlite::types::Value>)>> =
         std::collections::HashMap::new();
@@ -2920,6 +3909,7 @@ fn build_smart_where(
 
     let mut and_parts: Vec<String> = Vec::new();
     if deleted_at_col { and_parts.push("deleted_at IS NULL".to_string()); }
+    if archived_at_col { and_parts.push("archived_at IS NULL".to_string()); }
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
 
     for field in &field_order {

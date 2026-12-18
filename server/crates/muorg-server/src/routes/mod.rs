@@ -1,10 +1,13 @@
 pub mod admin;
 pub mod cast;
 pub mod dto;
+pub mod duplicates;
 pub mod library;
 pub mod openapi;
+pub mod playback;
 pub mod playlists;
 pub mod profiles;
+pub mod smart_transform;
 pub mod stats;
 pub mod stream;
 pub mod tracks;
@@ -32,6 +35,10 @@ impl ApiError {
 
     pub fn bad_request(msg: impl ToString) -> Self {
         ApiError(StatusCode::BAD_REQUEST, msg.to_string())
+    }
+
+    pub fn conflict(msg: impl ToString) -> Self {
+        ApiError(StatusCode::CONFLICT, msg.to_string())
     }
 
     pub fn forbidden(msg: impl ToString) -> Self {

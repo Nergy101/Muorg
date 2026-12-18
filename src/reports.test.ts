@@ -4,13 +4,21 @@ import {
   duplicateCount,
   duplicateGroups,
   duplicateKey,
+  duplicateMetadataDiff,
+  isArchivedTrack,
   isFieldMissing,
   missingFieldsFor,
   mostPlayedTracks,
   recentlyPlayedTracks,
+  remapDuplicateIds,
+  remapDuplicatePlaylistEntries,
+  remapDuplicateQueue,
+  remapDuplicateTrackId,
   reportCount,
   reportCounts,
   runReport,
+  suggestDuplicateKeeper,
+  suggestDuplicateResolution,
   tracksMissingAlbumCover,
   tracksMissingMetadata,
 } from "./reports";
@@ -245,6 +253,89 @@ describe("report counts", () => {
       missing_album_cover: 0,
       recently_played: 0,
       most_played: 0,
+    });
+  });
+});
+
+describe("guided duplicate resolution", () => {
+  it("lists only exact metadata differences and preserves zero as a value", () => {
+    const keeper = track({ artist: null, year: 0, genre: "Rock" });
+    const duplicate = track({ artist: "Artist", year: 2001, genre: "Rock" });
+
+    expect(duplicateMetadataDiff(keeper, duplicate)).toEqual([
+      { field: "artist", keeperValue: null, duplicateValue: "Artist" },
+      { field: "year", keeperValue: 0, duplicateValue: 2001 },
+    ]);
+  });
+
+  it("suggests the most complete copy before considering play history", () => {
+    const complete = track({ featuring: "Guest", play_count: 1 });
+    const playedButSparse = track({ featuring: null, play_count: 100 });
+    expect(suggestDuplicateKeeper([playedButSparse, complete])?.id).toBe(complete.id);
+
+    const morePlayed = track({ featuring: "Guest", play_count: 2 });
+    expect(suggestDuplicateKeeper([complete, morePlayed])?.id).toBe(morePlayed.id);
+  });
+
+  it("uses the lowest id as a deterministic final tie-breaker", () => {
+    const first = track();
+    const second = track();
+    const input = [second, first];
+    expect(suggestDuplicateKeeper(input)?.id).toBe(first.id);
+    expect(input.map((t) => t.id)).toEqual([second.id, first.id]);
+    expect(suggestDuplicateKeeper([])).toBeNull();
+  });
+
+  it("fills empty keeper fields from the duplicate but keeps conflicting values", () => {
+    const keeper = track({ artist: "  ", year: 0, genre: "Keeper genre" });
+    const duplicate = track({ artist: "Duplicate artist", year: 2001, genre: "Duplicate genre" });
+
+    expect(suggestDuplicateResolution(keeper, duplicate)).toEqual({
+      fieldChoices: { artist: "duplicate", year: "keeper", genre: "keeper" },
+      ratingChoice: "max",
+    });
+  });
+
+  it("keeps archived and soft-deleted rows out of duplicate reports", () => {
+    const live = track();
+    const copy = track();
+    const archived = Object.assign(track(), { archived_at: 123 });
+    const deleted = Object.assign(track(), { deleted_at: 123 });
+
+    expect(isArchivedTrack(archived)).toBe(true);
+    expect(isArchivedTrack(deleted)).toBe(true);
+    expect(isArchivedTrack(live)).toBe(false);
+    expect(duplicateGroups([live, copy, archived, deleted])).toEqual([[live, copy]]);
+    expect(duplicateCount([live, archived, deleted])).toBe(0);
+  });
+
+  it("remaps current and selected ids while collapsing duplicate keepers", () => {
+    expect(remapDuplicateTrackId(2, 1, 2)).toBe(1);
+    expect(remapDuplicateTrackId(3, 1, 2)).toBe(3);
+    expect(remapDuplicateTrackId(null, 1, 2)).toBeNull();
+    expect(remapDuplicateIds([2, 1, 3, 2], 1, 2)).toEqual([1, 3]);
+  });
+
+  it("remaps queue indices and recomputes the user/system split", () => {
+    expect(remapDuplicateQueue([2, 1, 3, 2, 4], 3, 1, 2)).toEqual({
+      ids: [1, 3, 4],
+      indexMap: [0, 0, 1, 0, 2],
+      split: 2,
+    });
+  });
+
+  it("keeps playlist entry ids parallel and drops a stale mismatched array", () => {
+    expect(remapDuplicatePlaylistEntries([2, 1, 3], [20, 10, 30], 1, 2)).toEqual({
+      trackIds: [1, 3],
+      entryIds: [20, 30],
+    });
+    expect(remapDuplicatePlaylistEntries([2, 1, 3], [20], 1, 2)).toEqual({
+      trackIds: [1, 3],
+      entryIds: null,
+    });
+    expect(remapDuplicatePlaylistEntries([2, 1], null, 1, 2)).toEqual({
+      trackIds: [1],
+      entryIds: null,
     });
   });
 });

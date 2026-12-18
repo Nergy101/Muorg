@@ -48,6 +48,13 @@ describe("device name", () => {
     expect(settings.deviceName.length).toBeGreaterThan(0);
   });
 
+  it("clamps names to the server's 128-Unicode-character limit", () => {
+    const settings = useSettingsStore();
+    settings.setDeviceName("🎵".repeat(129));
+    expect(settings.deviceName).toBe("🎵".repeat(128));
+    expect([...settings.deviceName]).toHaveLength(128);
+  });
+
   it("is passed to the server when a play is recorded", async () => {
     const settings = useSettingsStore();
     settings.setDeviceName("Studio PC");

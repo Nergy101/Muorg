@@ -10,12 +10,6 @@ use std::sync::Arc;
 use tauri::Manager;
 use tauri::State;
 
-#[derive(Serialize)]
-pub struct AddFolderResult {
-    pub roots: Vec<String>,
-    pub tracks_added: u64,
-}
-
 /// If path is a file, return its parent directory; otherwise return the path (must be a directory).
 fn normalize_to_folder(path: &str) -> Result<String, String> {
     let p = Path::new(path);
@@ -31,22 +25,6 @@ fn normalize_to_folder(path: &str) -> Result<String, String> {
         .to_str()
         .map(String::from)
         .ok_or_else(|| "Invalid path encoding".to_string())
-}
-
-#[tauri::command]
-pub async fn add_folder(
-    catalog: State<'_, Arc<Catalog>>,
-    path: String,
-) -> Result<AddFolderResult, String> {
-    let folder = normalize_to_folder(&path)?;
-    let conn = catalog.db.lock().map_err(|e| e.to_string())?;
-    muorg_core::catalog::save_roots(&conn, std::slice::from_ref(&folder))?;
-    let tracks_added = muorg_core::catalog::scan_and_insert(&conn, &folder)?;
-    let roots = muorg_core::catalog::load_roots(&conn)?;
-    Ok(AddFolderResult {
-        roots,
-        tracks_added,
-    })
 }
 
 #[tauri::command]
@@ -69,21 +47,6 @@ pub async fn get_roots(catalog: State<'_, Arc<Catalog>>) -> Result<Vec<String>, 
 pub async fn get_tracks(catalog: State<'_, Arc<Catalog>>) -> Result<Vec<CatalogTrack>, String> {
     let conn = catalog.db.lock().map_err(|e| e.to_string())?;
     muorg_core::catalog::load_tracks(&conn)
-}
-
-#[tauri::command]
-pub async fn rescan(catalog: State<'_, Arc<Catalog>>, root_path: String) -> Result<u64, String> {
-    let conn = catalog.db.lock().map_err(|e| e.to_string())?;
-    muorg_core::catalog::rescan_root(&conn, &root_path)
-}
-
-#[tauri::command]
-pub async fn remove_folder(
-    catalog: State<'_, Arc<Catalog>>,
-    root_path: String,
-) -> Result<(), String> {
-    let conn = catalog.db.lock().map_err(|e| e.to_string())?;
-    muorg_core::catalog::remove_root(&conn, &root_path)
 }
 
 /// Clear the on-disk cover art cache (regenerated on demand). This is the
@@ -273,7 +236,7 @@ pub async fn cover_cache_info(app: tauri::AppHandle) -> Result<CoverCacheInfo, S
 
 #[derive(Serialize)]
 pub struct DeletedTracksInfo {
-    /// Number of soft-deleted track rows still in the catalog (pending purge).
+    /// Number of ordinary soft-deleted rows pending purge; archived duplicates are excluded.
     pub count: i64,
     /// Path of the SQLite database holding those rows.
     pub db_path: String,
@@ -286,13 +249,7 @@ pub async fn deleted_tracks_info(
     catalog: State<'_, Arc<Catalog>>,
 ) -> Result<DeletedTracksInfo, String> {
     let conn = catalog.db.lock().map_err(|e| e.to_string())?;
-    let count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM tracks WHERE deleted_at IS NOT NULL",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|e| e.to_string())?;
+    let count = muorg_core::catalog::count_pending_purge_tracks(&conn)?;
     let app_data = app
         .path()
         .app_data_dir()

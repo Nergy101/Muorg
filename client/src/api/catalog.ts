@@ -10,9 +10,27 @@
 import { invoke } from "@tauri-apps/api/core";
 import { api } from "./client";
 import type { CatalogTrack, MetadataUpdate, TrackMetadataRead } from "../types";
-import type { MatchCandidate, RenameCollision, TracksPage } from "@shared/api";
+import type {
+  DuplicateResolveRequest,
+  DuplicateResolveResponse,
+  MatchCandidate,
+  RenameCollision,
+  RescanResult,
+  RootScanPref,
+  ScanHistoryResponse,
+  SmartTransformDiffItem,
+  SmartTransformManifestDetail,
+  SmartTransformManifestSummary,
+  SmartTransformPlanItem,
+  TracksPage,
+} from "@shared/api";
 
-export type { TrackMetadataRead, TracksPage };
+export type {
+  TrackMetadataRead,
+  TracksPage,
+  DuplicateResolveRequest,
+  DuplicateResolveResponse,
+};
 
 export interface CoverInfo {
   base64: string;
@@ -59,6 +77,26 @@ export function getStats(): Promise<LibraryStats> {
 
 export function rescan(rootPath?: string): Promise<number> {
   return api.rescan(rootPath);
+}
+
+export function rescanDetailed(rootPath?: string, saveRoot = true): Promise<RescanResult> {
+  return api.rescanDetailed(rootPath, saveRoot);
+}
+
+export function getScans(): Promise<ScanHistoryResponse> {
+  return api.getScans();
+}
+
+export function retryScan(id: number): Promise<RescanResult> {
+  return api.retryScan(id);
+}
+
+export function setScanPrefs(rootPath: string, intervalSecs: number): Promise<RootScanPref> {
+  return api.setScanPrefs(rootPath, intervalSecs);
+}
+
+export function clearScanPrefs(rootPath: string): Promise<void> {
+  return api.clearScanPrefs(rootPath);
 }
 
 export async function addFolder(
@@ -166,6 +204,18 @@ export async function patchMetadata(
   await api.patchMetadata(trackId, update, backupBeforeWrite);
 }
 
+/** Merge a duplicate pair; the loser is archived with its file left in place. */
+export function resolveDuplicate(
+  request: DuplicateResolveRequest,
+): Promise<DuplicateResolveResponse> {
+  return api.resolveDuplicate(request);
+}
+
+/** Restore an archived track to the live library without moving its file. */
+export function unarchiveTrack(trackId: number) {
+  return api.unarchiveTrack(trackId);
+}
+
 export function patchMetadataBatch(
   items: { id: number; update: MetadataUpdate }[],
 ): Promise<{ ok: boolean; updated: number }> {
@@ -249,6 +299,34 @@ export function checkRenameCollisions(
   items: { id: number; newPath: string }[],
 ): Promise<RenameCollision[]> {
   return api.checkRenameCollisions(items);
+}
+
+export function dryRunSmartTransform(
+  items: SmartTransformPlanItem[],
+): Promise<SmartTransformDiffItem[]> {
+  return api.dryRunSmartTransform(items);
+}
+
+export function applySmartTransform(
+  items: SmartTransformPlanItem[],
+): Promise<SmartTransformManifestDetail> {
+  return api.applySmartTransform(items);
+}
+
+export function listSmartTransformManifests(): Promise<SmartTransformManifestSummary[]> {
+  return api.listSmartTransformManifests();
+}
+
+export function getSmartTransformManifest(
+  manifestId: number,
+): Promise<SmartTransformManifestDetail> {
+  return api.getSmartTransformManifest(manifestId);
+}
+
+export function rollbackSmartTransform(
+  manifestId: number,
+): Promise<SmartTransformManifestDetail> {
+  return api.rollbackSmartTransform(manifestId);
 }
 
 /** Embedded lyrics for a track, or null when it has none. */

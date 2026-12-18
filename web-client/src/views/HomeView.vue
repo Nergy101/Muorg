@@ -114,6 +114,15 @@
         </span>
       </div>
 
+      <ContinueListeningCard
+        v-if="continueListening.card"
+        :state="continueListening.card.state"
+        :track="continueListening.card.track"
+        :busy="continueListening.resuming"
+        @resume="continueListening.resume()"
+        @dismiss="continueListening.dismiss()"
+      />
+
       <EmptyState
         v-if="libraryEmpty"
         class="content-col"
@@ -308,6 +317,7 @@
 
 <script setup lang="ts">
 import EmptyState from "../components/EmptyState.vue";
+import ContinueListeningCard from "../components/ContinueListeningCard.vue";
 import { computed, onActivated, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import MageIcon from "../components/MageIcon.vue";
@@ -319,6 +329,7 @@ import logoUrl from "../assets/muorg-logo.svg";
 import { useLibraryStore } from "../stores/library";
 import { usePlayerStore } from "../stores/player";
 import { useProfilesStore } from "../stores/profiles";
+import { useContinueListeningStore } from "../stores/continueListening";
 import { getRecentPlayHistory, getTopPlayHistory } from "../api/catalog";
 import { useScrollMemory } from "../composables/useScrollMemory";
 import { useGridColumns } from "../composables/useGridColumns";
@@ -345,6 +356,7 @@ const player = usePlayerStore();
 // NER-326: home's play-history shelves follow the active listening profile
 // (undefined while the feature is off, so nothing changes by default).
 const profilesStore = useProfilesStore();
+const continueListening = useContinueListeningStore();
 
 const scroller = ref<HTMLElement | null>(null);
 useScrollMemory(scroller);

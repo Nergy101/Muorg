@@ -4,8 +4,12 @@ import { getMetadata, issueStreamTokenInfo, recordPlay } from "../api/catalog";
 import { logPlay, syncPendingEvents } from "./wrappedLog";
 import type { TrackMetadata } from "../api/catalog";
 import { api, streamUrl } from "../api/client";
-import type { StreamTokenInfo } from "@shared/api";
+import type { PlaybackState, StreamTokenInfo } from "@shared/api";
 import { needsTranscode } from "@shared/formats";
+import {
+  CONTINUE_LISTENING_PUBLISH_INTERVAL_MS,
+  resolvePlaybackResume,
+} from "@shared/utils/continueListening";
 import { computeReplayGainVolume } from "../audio/replayGain";
 import { clearPlayHistory, recordPlayHistory, stepBackPlayHistory } from "../audio/playHistory";
 import { showToast } from "../composables/useToast";
@@ -37,7 +41,7 @@ const PLAYER_STATE_KEY = "muorg-player-state";
 /** Queue/mode changes are debounced before writing the snapshot. */
 const SNAPSHOT_DEBOUNCE_MS = 500;
 /** While playing, the position is persisted at most this often. */
-const POSITION_SAVE_INTERVAL_MS = 5000;
+const POSITION_SAVE_INTERVAL_MS = CONTINUE_LISTENING_PUBLISH_INTERVAL_MS;
 /** A play is counted after this many seconds of listening (Q20), matching the
  *  desktop and Android apps — not at track start. */
 const PLAY_COUNT_THRESHOLD_SECS = 30;
@@ -1539,9 +1543,7 @@ export const usePlayerStore = defineStore("player", () => {
    * Playback is never started here — restoring lands paused, same as the
    * existing "restored session" branch in `playPause`.
    */
-  function applyRestoredSnapshot(): void {
-    const snapshot = readPlayerSnapshot();
-    if (!snapshot) return;
+  function restoreSnapshot(snapshot: PlayerStateSnapshot): boolean {
     const known = useLibraryStore().trackById;
 
     // System queue: drop unknown ids, remapping playOrder around the gaps.
@@ -1550,7 +1552,7 @@ export const usePlayerStore = defineStore("player", () => {
     snapshot.queue.forEach((t, i) => {
       if (known.has(t.id)) {
         indexRemap.set(i, filteredQueue.length);
-        filteredQueue.push(t);
+        filteredQueue.push(known.get(t.id)!);
       }
     });
     const filteredOrder = snapshot.playOrder
@@ -1564,7 +1566,9 @@ export const usePlayerStore = defineStore("player", () => {
     }
 
     // User queue: drop unknown ids outright — there is no index to remap.
-    const filteredUserQueue = snapshot.userQueue.filter((t) => known.has(t.id));
+    const filteredUserQueue = snapshot.userQueue
+      .filter((t) => known.has(t.id))
+      .map((t) => known.get(t.id)!);
     let filteredUserQueuePos = -1;
     if (filteredUserQueue.length > 0 && snapshot.userQueuePos >= 0) {
       const originalId = snapshot.userQueue[snapshot.userQueuePos]?.id;
@@ -1572,7 +1576,7 @@ export const usePlayerStore = defineStore("player", () => {
       filteredUserQueuePos = mappedPos >= 0 ? mappedPos : 0;
     }
 
-    if (filteredOrder.length === 0 && filteredUserQueue.length === 0) return;
+    if (filteredOrder.length === 0 && filteredUserQueue.length === 0) return false;
 
     queue.value = filteredQueue;
     playOrder.value = filteredOrder;
@@ -1584,14 +1588,83 @@ export const usePlayerStore = defineStore("player", () => {
     fsShowCover.value = snapshot.fsShowCover;
 
     const resumed = currentTrack.value;
-    if (
-      snapshot.position &&
-      resumed?.id === snapshot.position.trackId &&
-      resumed?.duration_secs != null
-    ) {
-      positionSecs.value = Math.min(snapshot.position.secs, resumed.duration_secs);
-      durationSecs.value = resumed.duration_secs;
+    if (snapshot.position && resumed?.id === snapshot.position.trackId) {
+      positionSecs.value = snapshot.position.secs;
+      durationSecs.value = resumed.duration_secs ?? 0;
+      if (resumed.duration_secs != null) {
+        positionSecs.value = Math.min(snapshot.position.secs, resumed.duration_secs);
+      }
     }
+    return true;
+  }
+
+  function applyRestoredSnapshot(): void {
+    const snapshot = readPlayerSnapshot();
+    if (snapshot) restoreSnapshot(snapshot);
+  }
+
+  /**
+   * Explicitly adopt a remote Continue Listening state. The queue is validated
+   * against the fully loaded catalog and restored through the same snapshot
+   * path as a local reload. Any old audio is detached; nothing is played here.
+   * The existing playPause restored-session branch applies the offset only
+   * when the user asks to play.
+   */
+  function adoptPlaybackState(state: PlaybackState): boolean {
+    const lib = useLibraryStore();
+    if (lib.loading || lib.loadingMore) return false;
+    const resolved = resolvePlaybackResume(state, lib.tracks);
+    if (!resolved) return false;
+
+    const el = audioEl.value;
+    if (el) {
+      el.pause();
+      el.removeAttribute("src");
+      el.load();
+      el.remove();
+    }
+    audioEl.value = null;
+    if (preloadEl) {
+      preloadEl.pause();
+      preloadEl.removeAttribute("src");
+      preloadEl.load();
+      preloadEl.remove();
+    }
+    preloadEl = null;
+    preloadedTrack = null;
+    preloadedMetadata = null;
+    preloadSeq++;
+    _seekSeq++;
+    flacSeekOffset = 0;
+    shuffleAllPool = [];
+    shuffleAllActive.value = false;
+    pendingTrackId.value = null;
+    isBuffering.value = false;
+    errorMessage.value = null;
+    clearTimeout(errorTimer);
+    errorTimer = undefined;
+    playCountedTrackId = null;
+    replayGainTags.value = null;
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
+
+    const restored = restoreSnapshot({
+      v: 3,
+      queue: resolved.queue,
+      playOrder: resolved.queue.map((_, index) => index),
+      playOrderPos: resolved.queueIndex,
+      userQueue: [],
+      userQueuePos: -1,
+      shuffleEnabled: false,
+      repeatMode: repeatMode.value,
+      fsShowCover: fsShowCover.value,
+      position: { trackId: resolved.track.id, secs: resolved.positionSecs },
+    });
+    if (!restored) return false;
+    isPlaying.value = false;
+    positionSecs.value = resolved.positionSecs;
+    durationSecs.value = resolved.track.duration_secs ?? 0;
+    writeSnapshot(currentPositionSnapshot());
+    return true;
   }
 
   // Restore once the library has loaded (or confirmed loaded-with-nothing),
@@ -1731,6 +1804,7 @@ export const usePlayerStore = defineStore("player", () => {
     toggleFavorite,
     startSleepTimer,
     cancelSleepTimer,
+    adoptPlaybackState,
     reset,
   };
 });

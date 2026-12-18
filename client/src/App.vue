@@ -5,6 +5,8 @@ import TopBar from "./components/layout/TopBar.vue";
 import PlayerBar from "./components/playback/PlayerBar.vue";
 import PlayScreenPlayBar from "./components/playback/PlayScreenPlayBar.vue";
 import ServerStartupModal from "./components/modals/ServerStartupModal.vue";
+import CommandPalette from "./components/modals/CommandPalette.vue";
+import LibraryKeyMapModal from "./components/modals/LibraryKeyMapModal.vue";
 import Toast from "./components/shared/Toast.vue";
 import AssistantOverlay from "./components/AssistantOverlay.vue";
 import MetadataEditor from "./components/metadata/MetadataEditor.vue";
@@ -28,11 +30,14 @@ import SearchView from "./components/library/SearchView.vue";
 import { useCatalogStore } from "./stores/catalog";
 import { useSettingsStore } from "./stores/settings";
 import { useProfilesStore } from "./stores/profiles";
+import { useContinueListeningStore } from "./stores/continueListening";
 import { useCastEvents } from "./composables/useCastEvents";
 import { useDynamicAccent } from "./composables/useDynamicAccent";
 import { useDominantColor, useMostCommonColor } from "./composables/useDominantColor";
 import { accentHexFromRgb } from "./composables/useDynamicAccent";
 import { currentView, navigate, metadataEditorOpen, sidebarCollapsed } from "./state/navigation";
+import { keyMapOpen } from "./state/commandPalette";
+import { createGlobalKeydownHandler } from "./state/globalKeys";
 import { albumIdentityKey } from "@shared/utils/albumIdentity";
 import { albumArtistOf } from "./composables/useAlbums";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -50,6 +55,11 @@ watch(() => settingsStore.backendMode, () => {
   profilesStore.bindContext();
   void profilesStore.refresh();
 });
+
+// Independent of palette/global-key hooks: opt-in publishing and explicit
+// Home-card polling only, with local mode and unloaded profiles inert.
+const continueListening = useContinueListeningStore();
+void continueListening.start();
 
 useCastEvents();
 // Dynamic accent: recolors the UI (and the frosted player bar) to the playing album.
@@ -166,25 +176,13 @@ function isImagePath(p: string): boolean {
   return ext === "jpg" || ext === "jpeg" || ext === "png" || ext === "webp" || ext === "gif" || ext === "bmp";
 }
 
-function onGlobalKeydown(e: KeyboardEvent) {
-  const target = e.target as HTMLElement;
-  const isEditable =
-    target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
-  if (e.key === "Escape" && playExpanded.value && !isEditable) {
-    e.preventDefault();
-    minimizePlayer();
-    return;
-  }
-  if (e.key === " " && !isEditable) {
-    e.preventDefault();
-    // Space toggles play via the player bar's audio element state.
-    const audio = document.querySelector<HTMLAudioElement>("audio[data-muorg-player]");
-    if (audio) {
-      if (audio.paused) void audio.play();
-      else audio.pause();
-    }
-  }
-}
+// Global keys (Space play/pause, Escape, ?) live in state/globalKeys.ts so
+// their guards are unit-testable; the hooks wire in this shell's overlay state.
+const onGlobalKeydown = createGlobalKeydownHandler({
+  isMetadataEditorOpen: () => showEditor.value,
+  isPlayerExpanded: () => playExpanded.value,
+  minimizePlayer,
+});
 
 onMounted(async () => {
   document.addEventListener("keydown", onGlobalKeydown);
@@ -229,6 +227,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  continueListening.stop();
   document.removeEventListener("keydown", onGlobalKeydown);
   unlistenDragDrop?.();
 });
@@ -360,6 +359,9 @@ onUnmounted(() => {
       <div
         v-if="store.bulkProgress"
         class="fixed inset-0 z-[500] flex items-center justify-center bg-black/80"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Processing tracks"
         aria-live="polite"
         aria-busy="true"
       >
@@ -385,6 +387,9 @@ onUnmounted(() => {
       <div
         v-if="showEditor"
         class="fixed inset-0 z-[400] flex items-center justify-center bg-black/60"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Edit metadata"
         @click.self="closeMetadataEditor"
       >
         <div class="flex max-h-[90vh] w-[720px] max-w-[92vw] flex-col overflow-hidden rounded-2xl bg-surface shadow-2xl">
@@ -409,4 +414,6 @@ onUnmounted(() => {
   <ServerStartupModal />
   <Toast />
   <AssistantOverlay />
+  <CommandPalette />
+  <LibraryKeyMapModal v-model:open="keyMapOpen" />
 </template>

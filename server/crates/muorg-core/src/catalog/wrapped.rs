@@ -514,7 +514,7 @@ pub fn get_wrapped_report(
     )
     .map_err(|e| e.to_string())?;
     let tracks_added_to_library: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM tracks WHERE created_at >= ? AND created_at < ? AND deleted_at IS NULL",
+        "SELECT COUNT(*) FROM tracks WHERE created_at >= ? AND created_at < ? AND deleted_at IS NULL AND archived_at IS NULL",
         rusqlite::params![start, end],
         |r| r.get(0),
     )

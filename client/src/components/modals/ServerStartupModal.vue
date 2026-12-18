@@ -71,6 +71,9 @@ onUnmounted(() => {
       <div
         v-if="backendMode === 'local' && !localServerReady"
         class="fixed inset-0 z-[999] flex items-center justify-center bg-surface/80 backdrop-blur-sm"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Starting local Muorg server"
       >
         <div class="flex flex-col items-center gap-5 glass-strong rounded-2xl px-12 py-10 shadow-[0_20px_60px_rgba(0,0,0,0.6)]">
           <svg

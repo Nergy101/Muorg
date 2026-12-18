@@ -7,6 +7,7 @@
 //! the first `/` after the scheme unambiguous.
 
 pub mod covers;
+pub mod path_safety;
 pub mod reader;
 pub mod scan;
 
@@ -51,6 +52,17 @@ pub struct RemoteStores {
 }
 
 impl RemoteStores {
+    /// Build a registry around already-constructed stores. This is useful for
+    /// custom ObjectStore backends and deterministic in-memory integration
+    /// tests; normal daemon configuration still goes through `from_config`.
+    pub fn from_stores(stores: Vec<Arc<RemoteStore>>) -> Self {
+        let mut by_name = HashMap::new();
+        for store in stores {
+            by_name.insert(store.name.clone(), store);
+        }
+        Self { by_name }
+    }
+
     pub fn from_config(cfgs: &[crate::config::RemoteConfig]) -> Result<Self, String> {
         let mut by_name: HashMap<String, Arc<RemoteStore>> = HashMap::new();
         for c in cfgs {

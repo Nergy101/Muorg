@@ -863,6 +863,9 @@ watch(contextMenu, (menu) => {
     document.removeEventListener("keydown", onEscape);
   };
   const onEscape = (e: KeyboardEvent) => {
+    // A deeper handler (e.g. the command palette) already consumed this
+    // Escape — it must not also close this background menu.
+    if (e.defaultPrevented) return;
     if (e.key === "Escape") {
       closeContextMenu();
       document.removeEventListener("click", onOutside);

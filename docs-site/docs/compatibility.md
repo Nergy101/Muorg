@@ -16,6 +16,11 @@ Muorg is a multi-component product: the desktop app, web app, and Android app al
 - **Keep the server at least as new as your clients.** New client features sometimes rely on new server endpoints. Running an old server with a new client can cause missing features or errors; running a new server with an old client is generally safe.
 - **Within a minor series you can mix freely** — e.g. a `v5.3.0` web app works with a `v5.3.0` server.
 
+## v5.5.0 feature floor
+
+- Smart Transform rollback, guided duplicate resolution, scheduled refresh, Continue Listening, and the command palette require **muorg-server 5.5.0 or newer**. Older servers keep their existing API, but these new calls are unavailable and the clients degrade gracefully.
+- Scheduled refresh and Continue Listening are **default-off**. Desktop 5.5.0 bundles server 5.5.0 for local mode; remote mode needs a 5.5.0 server for the new features. Android 5.3.0 contains regenerated API models only and adds no new UI.
+
 ## Practical guidance
 
 | Scenario | Recommendation |

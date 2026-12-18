@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { computeTransformMatches, planSelectedRenames } from "./smartTransform";
+import {
+  canRollbackSmartTransform,
+  computeTransformMatches,
+  isSmartTransformPreviewReady,
+  planSelectedRenames,
+  smartTransformStatusLabel,
+} from "./smartTransform";
+import type { SmartTransformDiffItem, SmartTransformEntryStatus } from "@shared/api";
 import type { CatalogTrack } from "./types";
 
 function track(id: number, path: string, partial: Partial<CatalogTrack> = {}): CatalogTrack {
@@ -80,5 +87,40 @@ describe("planSelectedRenames", () => {
   it("returns an empty plan when nothing is selected", () => {
     const matches = [{ track: track(1, "/a"), newPath: "/a2" }];
     expect(planSelectedRenames(matches, new Set())).toEqual([]);
+  });
+});
+
+describe("reversible transform preview", () => {
+  const diff = (status: SmartTransformEntryStatus): SmartTransformDiffItem => ({
+    track_id: 1,
+    old_path: "/a",
+    new_path: "/b",
+    status,
+    detail: null,
+  });
+
+  it("allows apply only for a complete all-ready diff", () => {
+    expect(isSmartTransformPreviewReady([diff("ready")], 1)).toBe(true);
+    expect(isSmartTransformPreviewReady([diff("exists")], 1)).toBe(false);
+    expect(isSmartTransformPreviewReady([diff("ready")], 2)).toBe(false);
+    expect(isSmartTransformPreviewReady([], 0)).toBe(false);
+  });
+
+  it("offers rollback only while successful entries can remain", () => {
+    expect(canRollbackSmartTransform("applied")).toBe(true);
+    expect(canRollbackSmartTransform("partial")).toBe(true);
+    expect(canRollbackSmartTransform("unconfirmed")).toBe(true);
+    expect(canRollbackSmartTransform("rollback-failed")).toBe(true);
+    expect(canRollbackSmartTransform("rolled-back")).toBe(false);
+    expect(canRollbackSmartTransform("rolling-back")).toBe(false);
+    expect(canRollbackSmartTransform("failed")).toBe(false);
+  });
+
+  it("labels dry-run problems without exposing raw wire codes", () => {
+    expect(smartTransformStatusLabel("source-missing")).toBe("Source missing");
+    expect(smartTransformStatusLabel("catalog-owned")).toBe("Catalog owned");
+    expect(smartTransformStatusLabel("outside-root")).toBe("Outside root");
+    expect(smartTransformStatusLabel("unconfirmed")).toBe("Unconfirmed");
+    expect(smartTransformStatusLabel("rolled-back")).toBe("Rolled back");
   });
 });

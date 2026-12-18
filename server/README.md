@@ -154,7 +154,7 @@ Only three values differ between providers:
   are usable while it runs, with the track list filling in as it goes.
 
 - Later scans issue one bucket listing and no per-object reads: only objects
-  whose `last_modified` changed are re-read.
+  whose size or full sub-second `last_modified` identity changed are re-read.
 
 - Cover art for cloud tracks is cached on disk (`storage.cover_cache_dir`,
   512 MiB by default) so browsing a library does not hit the bucket per row.
@@ -180,6 +180,7 @@ api_key = "secret"         # Bearer token required on all /api/* requests
 [library]
 content_paths = ["/music"] # music directories to index (inside the container)
 scan_on_startup = true     # re-scan on every container start
+# rescan_interval_secs = 3600  # optional global scheduled rescan; 0=off (default)
 remote_scan_concurrency = 8       # parallel tag reads during a cloud scan
 
 # Optional, repeatable — see "Cloud storage (S3-compatible)" above.
@@ -219,6 +220,29 @@ allowed_hosts = [
 max_bytes = 10485760       # 10 MiB, enforced while streaming
 timeout_secs = 15          # whole-request budget
 ```
+
+Scheduled rescans are opt-in. A saved per-root interval overrides
+`rescan_interval_secs`, including an explicit `0` that turns that root off; a
+root with no saved preference inherits the global value. **Server default** in
+the web/desktop UI clears that saved row through `DELETE /api/admin/scan-prefs`.
+The scheduler reads roots from the catalog DB, so folders added through the web
+or desktop UI are included without a restart. Startup also scans active DB-only
+roots; TOML registration is insert-if-new and never resurrects a removed root.
+
+Scan history retains the latest 100 finished runs per root and prunes entries
+older than 30 days, including their failure rows. Stale `running` rows are
+marked interrupted/failed so **Retry** remains available. An unreadable root or
+incomplete local walk/remote listing skips the removal sweep; only confirmed
+missing files may be removed. Local and remote unchanged-file checks persist
+size plus full sub-second mtime (while retaining `mtime_secs` for compatibility).
+The residual limitation is deliberate: if content changes while both the exact
+full mtime and size are restored, the cache cannot distinguish it without
+reading the file/object, so that case is not claimed to be detected.
+
+The legacy `tracks_added`/numeric rows-written result consistently means
+`added + updated`, not just newly inserted rows. Manual Rescan sends
+`save_root=false`; only Add folder (and older compatibility requests that omit
+the flag) may intentionally resurrect a root.
 
 ---
 

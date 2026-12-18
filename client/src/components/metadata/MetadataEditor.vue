@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
+import { isEditableTarget } from "@shared/utils/keyboardGuards";
 import { useCatalogStore } from "../../stores/catalog";
 import { useSettingsStore } from "../../stores/settings";
+import { commandPaletteOpen } from "../../state/commandPalette";
 import type { MetadataUpdate, TrackMetadataRead, TrackBackupRecord } from "../../types";
 import { extractBestFromPath, PATH_FIELD_MAP, buildUpdateFromExtracted } from "@shared/utils/pathFormat";
 import { readFile } from "@tauri-apps/plugin-fs";
@@ -746,14 +748,25 @@ function discard() {
 }
 
 function onPanelKeydown(e: KeyboardEvent) {
+  // A deeper handler (e.g. the command palette's dialog) already consumed
+  // this event — it must not also undo/discard the editor behind it.
+  if (e.defaultPrevented) return;
+  // The command palette owns the keyboard while it is open: no undo/redo or
+  // discard behind it, and no hijacking of its input's native text undo
+  // (palette Ctrl+Z is not preventDefaulted, so defaultPrevented alone does
+  // not cover it).
+  if (commandPaletteOpen.value) return;
   // Ctrl/Cmd+Z — Undo
   if ((e.metaKey || e.ctrlKey) && e.key === "z" && !e.shiftKey) {
+    // Native text undo inside the editor's own fields must keep working.
+    if (isEditableTarget(e.target)) return;
     e.preventDefault();
     void store.undo();
     return;
   }
   // Ctrl/Cmd+Shift+Z — Redo
   if ((e.metaKey || e.ctrlKey) && e.key === "z" && e.shiftKey) {
+    if (isEditableTarget(e.target)) return;
     e.preventDefault();
     void store.redo();
     return;

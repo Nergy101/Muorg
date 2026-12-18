@@ -117,9 +117,19 @@
              one recording together is the whole point of the report. -->
         <template v-if="kind === 'duplicates'">
           <div v-for="(group, i) in groups" :key="i" class="pb-2">
-            <p class="px-4 pb-1 pt-3 text-label-sm uppercase tracking-[0.8px] text-primary">
-              {{ group.length }} copies
-            </p>
+            <div class="flex items-center justify-between px-4 pb-1 pt-3">
+              <p class="text-label-sm uppercase tracking-[0.8px] text-primary">
+                {{ group.length }} copies
+              </p>
+              <button
+                type="button"
+                class="rounded-full px-3 py-1 text-label-lg text-primary hover:bg-surface-container"
+                :aria-label="`Resolve duplicate group ${i + 1}`"
+                @click="openResolve(group)"
+              >
+                Resolve
+              </button>
+            </div>
             <div v-for="track in group" :key="track.id" class="flex items-center">
               <TrackListRow
                 class="min-w-0 flex-1"
@@ -205,6 +215,14 @@
       @confirm="confirmSaveAsPlaylist"
       @cancel="saveAsPlaylistOpen = false"
     />
+
+    <DuplicateResolveDialog
+      :open="resolveGroup !== null"
+      :group="resolveGroup ?? []"
+      :backup-before-write="settings.backupBeforeWrite"
+      @cancel="resolveGroup = null"
+      @resolved="onDuplicateResolved"
+    />
   </div>
 </template>
 
@@ -216,13 +234,19 @@ import TrackListRow from "../components/TrackListRow.vue";
 import TrackActionsSheet from "../components/TrackActionsSheet.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import PlaylistFormDialog from "../components/PlaylistFormDialog.vue";
+import DuplicateResolveDialog from "../components/DuplicateResolveDialog.vue";
 import { useLibraryStore } from "../stores/library";
 import { usePlayerStore } from "../stores/player";
 import { useSettingsStore } from "../stores/settings";
 import { useSelectionStore, type SelectModifiers } from "../stores/selection";
 import { usePlaylistStore } from "../stores/playlists";
+import { remapWebDuplicateState } from "../stores/duplicateResolution";
 import { provideVisibleIds } from "../composables/useSelectableList";
-import { deleteTrack, type MetadataUpdate } from "../api/catalog";
+import {
+  deleteTrack,
+  type DuplicateResolveResponse,
+  type MetadataUpdate,
+} from "../api/catalog";
 import { api } from "../api/client";
 import { showToast, showWarning } from "../composables/useToast";
 import { recordUndoable } from "../composables/useUndo";
@@ -254,6 +278,7 @@ const playlistStore = usePlaylistStore();
 const sheetTrack = ref<CatalogTrack | null>(null);
 const pendingDelete = ref<CatalogTrack | null>(null);
 const deleting = ref(false);
+const resolveGroup = ref<CatalogTrack[] | null>(null);
 
 const deleteMessage = computed(() => {
   const t = pendingDelete.value;
@@ -275,6 +300,39 @@ async function confirmDelete(): Promise<void> {
   } finally {
     deleting.value = false;
     pendingDelete.value = null;
+  }
+}
+
+function openResolve(group: CatalogTrack[]): void {
+  resolveGroup.value = [...group];
+}
+
+async function onDuplicateResolved(response: DuplicateResolveResponse): Promise<void> {
+  const keeper = lib.tracks.find((track) => track.id === response.keeper.id);
+  if (keeper) Object.assign(keeper, response.keeper);
+  const loserId = response.archived_loser.id;
+  lib.removeTrack(loserId);
+  const { affectedPlaylistIds } = remapWebDuplicateState(
+    { player, selection, playlists: playlistStore },
+    response.keeper,
+    loserId,
+  );
+  resolveGroup.value = null;
+  showToast(
+    `Merged into #${response.keeper.id}. Duplicate #${loserId} was archived; its file remains on disk or remote storage.`,
+  );
+
+  // The merge is already durable. Refresh only playlist caches that contained
+  // either id; a refresh failure must not make the successful resolve look undone.
+  try {
+    await playlistStore.loadPlaylists();
+    await Promise.all(
+      affectedPlaylistIds.map((playlistId) =>
+        playlistStore.loadTrackOrderForPlaylist(playlistId, true),
+      ),
+    );
+  } catch (error) {
+    showWarning(`Duplicate resolved, but playlists could not be refreshed: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 

@@ -17,10 +17,21 @@ import type { Transport } from "./transport";
 import type {
   BatchMetadataItem,
   CatalogTrack,
+  DuplicateResolveRequest,
+  DuplicateResolveResponse,
   MatchCandidate,
   MetadataUpdate,
+  PlaybackState,
+  PlaybackStateInput,
   RecordPlayBody,
   RenameCollision,
+  RescanResult,
+  RootScanPref,
+  ScanHistoryResponse,
+  SmartTransformDiffItem,
+  SmartTransformManifestDetail,
+  SmartTransformManifestSummary,
+  SmartTransformPlanItem,
   TracksPage,
 } from "./types";
 import { TRACKS_PAGE_SIZE } from "./types";
@@ -356,6 +367,38 @@ export function createApi(t: Transport) {
       );
     },
 
+    /** Merge one duplicate pair and archive (never file-delete) the loser. */
+    async resolveDuplicate(
+      request: DuplicateResolveRequest,
+    ): Promise<DuplicateResolveResponse> {
+      const fieldChoices: Record<string, "keeper" | "duplicate"> = {};
+      for (const [field, choice] of Object.entries(request.fieldChoices)) {
+        if (choice != null) fieldChoices[field] = choice;
+      }
+      return unwrap(
+        await client.POST("/api/tracks/duplicates/resolve", {
+          body: {
+            keeper_id: request.keeperId,
+            duplicate_id: request.duplicateId,
+            field_choices: fieldChoices,
+            rating_choice: request.ratingChoice ?? "max",
+            backup_before_write: request.backupBeforeWrite ?? false,
+          },
+        }),
+        "/api/tracks/duplicates/resolve",
+      ) as DuplicateResolveResponse;
+    },
+
+    /** Restore an archived row to the live catalog without moving its file. */
+    async unarchiveTrack(trackId: number): Promise<CatalogTrack> {
+      return unwrap(
+        await client.POST("/api/tracks/{id}/unarchive", {
+          params: { path: { id: trackId } },
+        }),
+        "/api/tracks/{id}/unarchive",
+      ) as CatalogTrack;
+    },
+
     /**
      * Delete a track's file from the server (local disk or remote bucket) and
      * remove its catalog row. Destructive — confirm with the user first.
@@ -395,6 +438,70 @@ export function createApi(t: Transport) {
         }),
         "/api/tracks/rename/check",
       ).collisions;
+    },
+
+    /** Read-only server diff for a reversible Smart Transform batch. */
+    async dryRunSmartTransform(
+      items: SmartTransformPlanItem[],
+    ): Promise<SmartTransformDiffItem[]> {
+      const response = unwrap(
+        await client.POST("/api/tracks/smart-transform/dry-run", {
+          body: {
+            items: items.map((item) => ({
+              track_id: item.id,
+              new_path: item.newPath,
+            })),
+          },
+        }),
+        "/api/tracks/smart-transform/dry-run",
+      );
+      return response.items as SmartTransformDiffItem[];
+    },
+
+    /** Apply a ready batch once, persisting a manifest for later rollback. */
+    async applySmartTransform(
+      items: SmartTransformPlanItem[],
+    ): Promise<SmartTransformManifestDetail> {
+      return unwrap(
+        await client.POST("/api/tracks/smart-transform/apply", {
+          body: {
+            items: items.map((item) => ({
+              track_id: item.id,
+              new_path: item.newPath,
+            })),
+          },
+        }),
+        "/api/tracks/smart-transform/apply",
+      ) as SmartTransformManifestDetail;
+    },
+
+    async listSmartTransformManifests(): Promise<SmartTransformManifestSummary[]> {
+      return unwrap(
+        await client.GET("/api/tracks/smart-transform/manifests"),
+        "/api/tracks/smart-transform/manifests",
+      ) as SmartTransformManifestSummary[];
+    },
+
+    async getSmartTransformManifest(
+      manifestId: number,
+    ): Promise<SmartTransformManifestDetail> {
+      return unwrap(
+        await client.GET("/api/tracks/smart-transform/manifests/{id}", {
+          params: { path: { id: manifestId } },
+        }),
+        "/api/tracks/smart-transform/manifests/{id}",
+      ) as SmartTransformManifestDetail;
+    },
+
+    async rollbackSmartTransform(
+      manifestId: number,
+    ): Promise<SmartTransformManifestDetail> {
+      return unwrap(
+        await client.POST("/api/tracks/smart-transform/manifests/{id}/rollback", {
+          params: { path: { id: manifestId } },
+        }),
+        "/api/tracks/smart-transform/manifests/{id}/rollback",
+      ) as SmartTransformManifestDetail;
     },
 
     /**
@@ -506,6 +613,36 @@ export function createApi(t: Transport) {
           params: { path: { id } },
         }),
         "/api/profiles/{id}",
+      );
+    },
+
+    // ------------------------------------------------------------ playback ---
+
+    /** Publish this device's latest opt-in Continue Listening state. */
+    async putPlaybackState(input: PlaybackStateInput): Promise<PlaybackState> {
+      return unwrap(
+        await client.PUT("/api/playback/state", { body: input }),
+        "/api/playback/state",
+      ) as PlaybackState;
+    },
+
+    /** Latest state for a profile, or `null` when none is safe to resume. */
+    async getPlaybackState(profileId = 1): Promise<PlaybackState | null> {
+      return unwrap(
+        await client.GET("/api/playback/state", {
+          params: { query: { profile_id: profileId } },
+        }),
+        "/api/playback/state",
+      ) as PlaybackState | null;
+    },
+
+    /** Clear only state currently owned by this device. */
+    async deletePlaybackState(profileId: number, deviceId: string): Promise<void> {
+      await unwrap(
+        await client.DELETE("/api/playback/state", {
+          body: { profile_id: profileId, device_id: deviceId },
+        }),
+        "/api/playback/state",
       );
     },
 
@@ -734,11 +871,61 @@ export function createApi(t: Transport) {
 
     // -------------------------------------------------------------- admin ---
 
-    async rescan(rootPath?: string) {
+    /**
+     * Full manual-rescan summary, including per-file failures. The default
+     * preserves legacy add-folder behavior; existing-folder Rescan controls
+     * pass `saveRoot=false` so they cannot resurrect a removed root.
+     */
+    async rescanDetailed(rootPath?: string, saveRoot = true): Promise<RescanResult> {
       const result = await client.POST("/api/admin/rescan", {
-        body: rootPath ? { root_path: rootPath } : {},
+        body: rootPath
+          ? { root_path: rootPath, ...(saveRoot ? {} : { save_root: false }) }
+          : {},
       });
-      return unwrap(result, "/api/admin/rescan").tracks_added;
+      return unwrap(result, "/api/admin/rescan") as RescanResult;
+    },
+
+    /** Compatibility numeric rows-written result: added + updated. */
+    async rescan(rootPath?: string): Promise<number> {
+      return (await api.rescanDetailed(rootPath)).tracks_added;
+    },
+
+    /** Recent persistent runs plus per-root intervals and the global default. */
+    async getScans(): Promise<ScanHistoryResponse> {
+      return unwrap(
+        await client.GET("/api/admin/scans"),
+        "/api/admin/scans",
+      ) as ScanHistoryResponse;
+    },
+
+    /** Retry a previous run's root as a new persistent scan run. */
+    async retryScan(id: number): Promise<RescanResult> {
+      return unwrap(
+        await client.POST("/api/admin/scans/{id}/retry", {
+          params: { path: { id } },
+        }),
+        "/api/admin/scans/{id}/retry",
+      ) as RescanResult;
+    },
+
+    /** Set an explicit per-root interval; zero means off, not inherit. */
+    async setScanPrefs(rootPath: string, intervalSecs: number): Promise<RootScanPref> {
+      return unwrap(
+        await client.PUT("/api/admin/scan-prefs", {
+          body: { root_path: rootPath, interval_secs: intervalSecs },
+        }),
+        "/api/admin/scan-prefs",
+      );
+    },
+
+    /** Clear the explicit row so this root inherits the server default. */
+    async clearScanPrefs(rootPath: string): Promise<void> {
+      await unwrap(
+        await client.DELETE("/api/admin/scan-prefs", {
+          body: { root_path: rootPath },
+        }),
+        "/api/admin/scan-prefs",
+      );
     },
 
     async removeFolder(rootPath: string) {

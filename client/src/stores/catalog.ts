@@ -546,7 +546,9 @@ export const useCatalogStore = defineStore("catalog", {
       this.loading = true;
       this.error = null;
       try {
-        await api.rescan(rootPath);
+        // Local and online modes share the sidecar/server coordinator, detailed
+        // history, rename locking, and failure summary.
+        await api.rescanDetailed(rootPath, false);
         await this.loadTracks();
       } catch (e) {
         this.error = e instanceof Error ? e.message : String(e);
@@ -562,7 +564,7 @@ export const useCatalogStore = defineStore("catalog", {
       this.error = null;
       try {
         for (const rootPath of roots) {
-          await api.rescan(rootPath);
+          await api.rescanDetailed(rootPath, false);
         }
         await this.loadTracks();
       } catch (e) {

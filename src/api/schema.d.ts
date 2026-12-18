@@ -174,8 +174,66 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Rescan one root, or every root when no body is sent. */
+        /**
+         * Rescan one root, or every DB root when no body is sent. All execution,
+         *     locking, and history persistence is shared with scheduled and retry scans.
+         */
         post: operations["rescan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/scan-prefs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a root's explicit automatic-rescan interval. A saved zero overrides the
+         *     global default; roots with no row inherit `[library] rescan_interval_secs`.
+         */
+        put: operations["set_scan_prefs"];
+        post?: never;
+        /** Clear an explicit preference so the root inherits the server default. */
+        delete: operations["delete_scan_prefs"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/scans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return recent persistent scan runs and the per-root scheduling prefs. */
+        get: operations["list_scans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/scans/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry the root associated with a previous run as a new persistent run. */
+        post: operations["retry_scan"];
         delete?: never;
         options?: never;
         head?: never;
@@ -445,6 +503,31 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playback/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch the latest state for a profile, or `null` when none is resumable. */
+        get: operations["get_playback_state"];
+        /**
+         * Publish the latest playback state for a profile. The server stamps and
+         *     monotonically orders writes; device clocks are never trusted.
+         */
+        put: operations["put_playback_state"];
+        post?: never;
+        /**
+         * Clear state only if the current row is owned by the calling device. A late
+         *     opt-out from device A therefore cannot erase device B's newer state.
+         */
+        delete: operations["delete_playback_state"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1111,6 +1194,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tracks/{id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make an archived duplicate visible again without moving its file. History
+         *     merged into the keeper stays there; play counters are rebuilt from any raw
+         *     rows still pointing at this row.
+         */
+        post: operations["unarchiveTrack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tracks/count": {
         parameters: {
             query?: never;
@@ -1122,6 +1226,38 @@ export interface paths {
         get: operations["get_tracks_count"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tracks/duplicates/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve one genuine normalized artist+album+title duplicate pair.
+         * @description Chosen tags are written to the keeper first, reusing the existing local and
+         *     remote metadata writer. The complete catalog merge then runs in one DB
+         *     transaction and archives the loser by setting both `archived_at` and
+         *     `deleted_at`; the file stays at its current path and is hidden from normal
+         *     library reads. GC and purge-deleted explicitly exclude archived rows.
+         *
+         *     Partial-failure contract: a file-write error aborts before the merge; apart
+         *     from an optional backup record created by the existing writer, no track,
+         *     history or playlist changes are made. If post-write hashing or the subsequent
+         *     transaction fails or detects a concurrent edit, the merge rolls back
+         *     completely—no archive, delete, counter/history/playlist move—but the keeper's
+         *     file may already contain the chosen tags. A later scan can reconcile those
+         *     tags. No file is moved or deleted in either case.
+         */
+        post: operations["resolveDuplicate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1176,6 +1312,101 @@ export interface paths {
          *     client offer cancel/override before any file moves.
          */
         post: operations["check_rename"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tracks/smart-transform/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply a fully ready batch and persist its rename manifest. Any dry-run
+         *     problem refuses the whole request before the first file move. Finalization
+         *     is attempted on ordinary error exits; lazy reconciliation covers crashes.
+         */
+        post: operations["smart_transform_apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tracks/smart-transform/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inspect a batch without changing files or catalog state. */
+        post: operations["smart_transform_dry_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tracks/smart-transform/manifests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reconcile interrupted work, then list the 100 most recent manifests. */
+        get: operations["smart_transform_list_manifests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tracks/smart-transform/manifests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reconcile interrupted work, then get one manifest and all of its entries. */
+        get: operations["smart_transform_get_manifest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tracks/smart-transform/manifests/{id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reverse the Ready subset of applied entries and explicitly retry unresolved
+         *     ones when storage confirms the source. Ordinary refusals become
+         *     rollback-failed; divergent catalog/storage evidence stays unconfirmed with
+         *     its original error. Neither kind blocks healthy entries. Completed/concurrent
+         *     rollbacks are refused; interrupted work is reconciled before evaluation.
+         */
+        post: operations["smart_transform_rollback"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1379,7 +1610,19 @@ export interface components {
         CatalogTrack: {
             album?: string | null;
             album_artist?: string | null;
+            /**
+             * Format: int64
+             * @description Set only for the explicit duplicate-resolution archive. The file stays
+             *     at `path`; `deleted_at` hides the row from all existing library reads.
+             */
+            archived_at?: number | null;
             artist?: string | null;
+            /**
+             * Format: int64
+             * @description Soft-deletion marker. Archived rows carry both markers so GC can tell
+             *     them apart from ordinary deleted rows and never purge them.
+             */
+            deleted_at?: number | null;
             /** Format: int64 */
             disc_number?: number | null;
             /** Format: int64 */
@@ -1439,6 +1682,52 @@ export interface components {
         };
         CreateBody: {
             name: string;
+        };
+        DeletePlaybackStateBody: {
+            /** @description Only the device that owns the current row may delete it. */
+            device_id: string;
+            /**
+             * Format: int64
+             * @description Listening profile; omitted means the default profile (1).
+             */
+            profile_id?: number | null;
+        };
+        DeleteScanPrefsBody: {
+            root_path: string;
+        };
+        /** @enum {string} */
+        DuplicateFieldChoice: "keeper" | "duplicate";
+        /** @enum {string} */
+        DuplicateRatingChoice: "max" | "keeper" | "duplicate" | "clear";
+        DuplicateResolveBody: {
+            /** @description Passed through to the existing local/remote metadata writer. */
+            backup_before_write?: boolean | null;
+            /**
+             * Format: int64
+             * @description Live duplicate that will be archived, never file-deleted.
+             */
+            duplicate_id: number;
+            /**
+             * @description Metadata field name -> `keeper` or `duplicate`. Missing fields stay with
+             *     the keeper; unknown fields are rejected.
+             */
+            field_choices?: {
+                [key: string]: components["schemas"]["DuplicateFieldChoice"];
+            };
+            /**
+             * Format: int64
+             * @description Live track that remains in the library.
+             */
+            keeper_id: number;
+            rating_choice?: components["schemas"]["DuplicateRatingChoice"] | null;
+        };
+        DuplicateResolveResponse: {
+            /**
+             * @description Loaded through the explicit hidden-row path, so its archive markers and
+             *     original local/remote path are returned even though normal reads hide it.
+             */
+            archived_loser: components["schemas"]["CatalogTrack"];
+            keeper: components["schemas"]["CatalogTrack"];
         };
         /** @description Body of every non-2xx response. */
         ErrorResponse: {
@@ -1554,6 +1843,58 @@ export interface components {
         };
         PatchMetadataBody: components["schemas"]["MetadataUpdate"] & {
             backup_before_write?: boolean | null;
+        };
+        /** @description Latest Continue Listening state for one profile. */
+        PlaybackState: {
+            device_id: string;
+            device_name: string;
+            /** Format: double */
+            position_secs: number;
+            /** Format: int64 */
+            profile_id: number;
+            /** @description Live queue ids in their original order, with unknown ids removed. */
+            queue_ids: number[];
+            /**
+             * Format: int64
+             * @description Index of `track_id` after unknown queue ids were removed.
+             */
+            queue_index: number;
+            /** Format: int64 */
+            track_id: number;
+            /**
+             * Format: int64
+             * @description Server-assigned Unix epoch milliseconds, strictly increasing per write.
+             */
+            updated_at: number;
+        };
+        /** @description Client-published portion of a Continue Listening state. */
+        PlaybackStateInput: {
+            /** @description Stable per-installation UUID generated by the client. */
+            device_id: string;
+            /** @description Human-readable device label shown on the Continue Listening card. */
+            device_name: string;
+            /**
+             * Format: double
+             * @description Current offset in seconds. Clamped to the live track's duration.
+             */
+            position_secs: number;
+            /**
+             * Format: int64
+             * @description Listening profile. Omitted means the invisible default profile (1).
+             */
+            profile_id?: number;
+            /** @description Ordered queue, including the current track at `queue_index`. */
+            queue_ids: number[];
+            /**
+             * Format: int64
+             * @description Index of `track_id` in `queue_ids`. Clamped into the queue bounds.
+             */
+            queue_index: number;
+            /**
+             * Format: int64
+             * @description Current catalog track id.
+             */
+            track_id: number;
         };
         PlayBody: {
             album?: string | null;
@@ -1684,10 +2025,86 @@ export interface components {
         };
         RescanBody: {
             root_path?: string | null;
+            /**
+             * @description Legacy requests default to true for add-folder compatibility. Manual
+             *     Rescan controls send false so they can never resurrect a removed root.
+             */
+            save_root?: boolean | null;
         };
         RescanResult: {
             /** Format: int64 */
+            added: number;
+            /** Format: int64 */
+            failed: number;
+            failures: components["schemas"]["ScanFailure"][];
+            /** Format: int64 */
+            removed: number;
+            /**
+             * Format: int64
+             * @description Legacy rows-written alias: added + updated. It remains present for older
+             *     desktop/web/Android callers; new clients should use the detailed counts.
+             */
             tracks_added: number;
+            /** Format: int64 */
+            updated: number;
+        };
+        RootScanPref: {
+            /**
+             * Format: int64
+             * @description Zero is an explicit per-root opt-out. No row means inherit the global.
+             */
+            interval_secs: number;
+            root_path: string;
+        };
+        ScanFailure: {
+            error: string;
+            /** @description The local path or remote URI that could not be read. */
+            path: string;
+        };
+        ScanHistoryResponse: {
+            /**
+             * Format: int64
+             * @description The TOML default inherited by roots without an explicit preference.
+             */
+            global_interval_secs: number;
+            root_prefs: components["schemas"]["RootScanPref"][];
+            /** @description Recent runs, newest first, including running rows and failure details. */
+            runs: components["schemas"]["ScanRun"][];
+        };
+        ScanPrefsBody: {
+            /**
+             * Format: int64
+             * @description Zero explicitly disables this root, even when the global default is on.
+             */
+            interval_secs: number;
+            root_path: string;
+        };
+        ScanRun: {
+            /** Format: int64 */
+            added: number;
+            /**
+             * @description A root-level error, if the scan could not complete. Per-file errors are
+             *     in `failures` instead.
+             */
+            error?: string | null;
+            /** Format: int64 */
+            failed: number;
+            failures: components["schemas"]["ScanFailure"][];
+            /** Format: int64 */
+            finished_at?: number | null;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            removed: number;
+            root_path: string;
+            /** Format: int64 */
+            started_at: number;
+            /** @description `running`, `completed`, or `failed`. */
+            status: string;
+            /** @description `manual`, `startup`, `schedule`, or `retry`. */
+            trigger: string;
+            /** Format: int64 */
+            updated: number;
         };
         /** @description Query parameters for searching MusicBrainz. */
         SearchQuery: {
@@ -1708,6 +2125,68 @@ export interface components {
         };
         SmartRulesBody: {
             rules_json: string;
+        };
+        SmartTransformDiffItem: {
+            detail?: string | null;
+            new_path: string;
+            old_path: string;
+            status: components["schemas"]["SmartTransformEntryStatus"];
+            /** Format: int64 */
+            track_id: number;
+        };
+        SmartTransformDryRunResponse: {
+            items: components["schemas"]["SmartTransformDiffItem"][];
+        };
+        /** @enum {string} */
+        SmartTransformEntryStatus: "pending" | "ready" | "noop" | "source-missing" | "exists" | "duplicate" | "catalog-owned" | "outside-root" | "error" | "applied" | "unconfirmed" | "failed" | "rolled-back" | "rollback-failed";
+        SmartTransformItem: {
+            new_path: string;
+            /** Format: int64 */
+            track_id: number;
+        };
+        SmartTransformManifestDetail: {
+            /** Format: int64 */
+            created_at: number;
+            entries: components["schemas"]["SmartTransformManifestEntry"][];
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            rolled_back_at?: number | null;
+            status: components["schemas"]["SmartTransformManifestStatus"];
+        };
+        SmartTransformManifestEntry: {
+            error?: string | null;
+            /** Format: int64 */
+            id: number;
+            new_path: string;
+            old_path: string;
+            status: components["schemas"]["SmartTransformEntryStatus"];
+            /** Format: int64 */
+            track_id: number;
+        };
+        /** @enum {string} */
+        SmartTransformManifestStatus: "applying" | "applied" | "partial" | "unconfirmed" | "failed" | "rolling-back" | "rolled-back" | "rollback-failed";
+        SmartTransformManifestSummary: {
+            /** Format: int64 */
+            applied: number;
+            /** Format: int64 */
+            created_at: number;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            rolled_back: number;
+            /** Format: int64 */
+            rolled_back_at?: number | null;
+            status: components["schemas"]["SmartTransformManifestStatus"];
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            unconfirmed: number;
+        };
+        SmartTransformRequest: {
+            items: components["schemas"]["SmartTransformItem"][];
         };
         TokenResponse: {
             /**
@@ -1992,6 +2471,12 @@ export type SchemaConfigEntry = components['schemas']['ConfigEntry'];
 export type SchemaConfigSectionView = components['schemas']['ConfigSectionView'];
 export type SchemaCountResponse = components['schemas']['CountResponse'];
 export type SchemaCreateBody = components['schemas']['CreateBody'];
+export type SchemaDeletePlaybackStateBody = components['schemas']['DeletePlaybackStateBody'];
+export type SchemaDeleteScanPrefsBody = components['schemas']['DeleteScanPrefsBody'];
+export type SchemaDuplicateFieldChoice = components['schemas']['DuplicateFieldChoice'];
+export type SchemaDuplicateRatingChoice = components['schemas']['DuplicateRatingChoice'];
+export type SchemaDuplicateResolveBody = components['schemas']['DuplicateResolveBody'];
+export type SchemaDuplicateResolveResponse = components['schemas']['DuplicateResolveResponse'];
 export type SchemaErrorResponse = components['schemas']['ErrorResponse'];
 export type SchemaFetchedImage = components['schemas']['FetchedImage'];
 export type SchemaFetchImageBody = components['schemas']['FetchImageBody'];
@@ -2002,6 +2487,8 @@ export type SchemaMatchCandidate = components['schemas']['MatchCandidate'];
 export type SchemaMetadataUpdate = components['schemas']['MetadataUpdate'];
 export type SchemaOkResponse = components['schemas']['OkResponse'];
 export type SchemaPatchMetadataBody = components['schemas']['PatchMetadataBody'];
+export type SchemaPlaybackState = components['schemas']['PlaybackState'];
+export type SchemaPlaybackStateInput = components['schemas']['PlaybackStateInput'];
 export type SchemaPlayBody = components['schemas']['PlayBody'];
 export type SchemaPlayEvent = components['schemas']['PlayEvent'];
 export type SchemaPlaylist = components['schemas']['Playlist'];
@@ -2021,10 +2508,24 @@ export type SchemaRenameCollision = components['schemas']['RenameCollision'];
 export type SchemaReorderBody = components['schemas']['ReorderBody'];
 export type SchemaRescanBody = components['schemas']['RescanBody'];
 export type SchemaRescanResult = components['schemas']['RescanResult'];
+export type SchemaRootScanPref = components['schemas']['RootScanPref'];
+export type SchemaScanFailure = components['schemas']['ScanFailure'];
+export type SchemaScanHistoryResponse = components['schemas']['ScanHistoryResponse'];
+export type SchemaScanPrefsBody = components['schemas']['ScanPrefsBody'];
+export type SchemaScanRun = components['schemas']['ScanRun'];
 export type SchemaSearchQuery = components['schemas']['SearchQuery'];
 export type SchemaSeekBody = components['schemas']['SeekBody'];
 export type SchemaSmartCreateBody = components['schemas']['SmartCreateBody'];
 export type SchemaSmartRulesBody = components['schemas']['SmartRulesBody'];
+export type SchemaSmartTransformDiffItem = components['schemas']['SmartTransformDiffItem'];
+export type SchemaSmartTransformDryRunResponse = components['schemas']['SmartTransformDryRunResponse'];
+export type SchemaSmartTransformEntryStatus = components['schemas']['SmartTransformEntryStatus'];
+export type SchemaSmartTransformItem = components['schemas']['SmartTransformItem'];
+export type SchemaSmartTransformManifestDetail = components['schemas']['SmartTransformManifestDetail'];
+export type SchemaSmartTransformManifestEntry = components['schemas']['SmartTransformManifestEntry'];
+export type SchemaSmartTransformManifestStatus = components['schemas']['SmartTransformManifestStatus'];
+export type SchemaSmartTransformManifestSummary = components['schemas']['SmartTransformManifestSummary'];
+export type SchemaSmartTransformRequest = components['schemas']['SmartTransformRequest'];
 export type SchemaTokenResponse = components['schemas']['TokenResponse'];
 export type SchemaTopAlbumStat = components['schemas']['TopAlbumStat'];
 export type SchemaTopArtistStat = components['schemas']['TopArtistStat'];
@@ -2332,8 +2833,189 @@ export interface operations {
                     "application/json": components["schemas"]["RescanResult"];
                 };
             };
+            /** @description Malformed JSON body or content type */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Missing or invalid API key */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description save_root=false and the root is not active */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_scan_prefs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScanPrefsBody"];
+            };
+        };
+        responses: {
+            /** @description Root scan preference saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RootScanPref"];
+                };
+            };
+            /** @description Invalid root or interval */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_scan_prefs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteScanPrefsBody"];
+            };
+        };
+        responses: {
+            /** @description Root scan preference cleared */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            /** @description Root is not an existing active library root */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_scans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recent scan runs and root preferences */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanHistoryResponse"];
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    retry_scan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Previous scan run id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Retry finished */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RescanResult"];
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Scan run not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The run's root is no longer active */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2794,6 +3476,149 @@ export interface operations {
             };
             /** @description Missing or invalid API key */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_playback_state: {
+        parameters: {
+            query?: {
+                /** @description Listening profile; omitted means the default profile (1). */
+                profile_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Latest state, or null when none exists */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybackState"] | null;
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unknown profile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    put_playback_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaybackStateInput"];
+            };
+        };
+        responses: {
+            /** @description Published state with unknown queue ids filtered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybackState"];
+                };
+            };
+            /** @description Invalid device, position, queue or index */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unknown profile or non-live current track */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_playback_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeletePlaybackStateBody"];
+            };
+        };
+        responses: {
+            /** @description Device-owned state cleared, or already absent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            /** @description Invalid device id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unknown profile */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4576,6 +5401,56 @@ export interface operations {
             };
         };
     };
+    unarchiveTrack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Archived track id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Restored live track */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogTrack"];
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such archived track */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Track is not archived or its library root is not active */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_tracks_count: {
         parameters: {
             query?: never;
@@ -4596,6 +5471,66 @@ export interface operations {
             };
             /** @description Missing or invalid API key */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resolveDuplicate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DuplicateResolveBody"];
+            };
+        };
+        responses: {
+            /** @description Updated keeper and archived loser */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateResolveResponse"];
+                };
+            };
+            /** @description Not a genuine duplicate pair or invalid field choice */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Either track is missing or no longer live */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A track changed during the resolve */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4705,6 +5640,201 @@ export interface operations {
             };
             /** @description Missing or invalid API key */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    smart_transform_apply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SmartTransformRequest"];
+            };
+        };
+        responses: {
+            /** @description Persistent manifest with per-entry outcomes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartTransformManifestDetail"];
+                };
+            };
+            /** @description Batch is not ready; nothing was moved */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    smart_transform_dry_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SmartTransformRequest"];
+            };
+        };
+        responses: {
+            /** @description Per-track dry-run diff */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartTransformDryRunResponse"];
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    smart_transform_list_manifests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recent rename manifests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartTransformManifestSummary"][];
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    smart_transform_get_manifest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Manifest id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Manifest detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartTransformManifestDetail"];
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such manifest */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    smart_transform_rollback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Manifest id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated manifest after rollback */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartTransformManifestDetail"];
+                };
+            };
+            /** @description Rollback is complete, active, or has no applied or unconfirmed entries */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such manifest */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

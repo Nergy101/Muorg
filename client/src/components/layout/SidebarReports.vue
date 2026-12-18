@@ -7,6 +7,7 @@ import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import TooltipPopover from "../shared/TooltipPopover.vue";
 import { reportCounts } from "@shared/reports";
 import { useTooltipPopover } from "../../composables/useTooltipPopover";
+import { navigate } from "../../state/navigation";
 
 const store = useCatalogStore();
 const settingsStore = useSettingsStore();
@@ -49,6 +50,9 @@ function openDuplicateReport() {
   const kind = reportFilter.value === "duplicates" ? null : "duplicates";
   store.setReportFilter(kind);
   if (store.currentPlayingTrackId === null) store.clearSelection();
+  // The live duplicate report and its guided resolver live in ReportsView.
+  // LibraryTable/LibraryReportsModal are not mounted by the current shell.
+  navigate({ name: "reports" });
 }
 
 function openMissingAlbumCoverReport() {

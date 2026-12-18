@@ -50,6 +50,8 @@ Folders can be added and removed later from the **Folders** section in the sideb
 
 **Recommended** albums and genre-based **mixes** (4-cover mosaics with a colored icon and a marquee of the artists in the mix) fill the first rows. Hover a card for play/shuffle; right-click for the context menu.
 
+When **Continue Listening** is enabled in Settings → Server, Home can explicitly offer another device's playback state. **Resume** maps the available history, current track and up-next queue, then lands **paused** at the remote position; cast activity cannot override that handoff.
+
 <div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start" }}>
   <img src="/img/screenshots/desktop-home.jpg" alt="Desktop app home (light)" style={{ width: "49%" }} />
   <img src="/img/screenshots/desktop-home-dark.jpg" alt="Desktop app home (dark)" style={{ width: "49%" }} />
@@ -134,7 +136,9 @@ The **Reports** section shows live counts and opens a results list you can act o
 | Recently played | Your recent listening |
 | Most played | Your top tracks by play count |
 
-From the results you can **save the report as a playlist** for auditing, **apply from path** in bulk, or **auto-tag all**.
+From the results you can **save the report as a playlist** for auditing, **apply from path** in bulk, or **auto-tag all**. Duplicate groups have a guided **Resolve** workflow that merges metadata, ratings, history and playlists before archiving the duplicate without deleting its file.
+
+**Smart Transform** in Settings provides a dry-run preview, overwrite and root-containment checks, a persistent apply manifest, and **rollback**. Uncertain moves stay explicitly **unconfirmed** instead of being reported as successful.
 
 **Statistics** shows your listening for the last 7 / 30 / 90 days: top tracks, artists and albums, genre distribution, tracks per release year, and format distribution.
 
@@ -163,11 +167,13 @@ The **accent color** is derived from the playing album's cover (most common colo
 | `Space` | Play / pause |
 | `Escape` | Leave the maximized player |
 | `Cmd/Ctrl+A` | Select all tracks in the current view |
+| `Cmd/Ctrl+K` | Open the command palette |
+| `?` | Open keyboard-shortcut help |
 | `Cmd/Ctrl+Z` / `Cmd/Ctrl+Shift+Z` | Undo / redo in the metadata editor |
 
 ## Settings
 
-**Settings** is organized in collapsible sections: **Muorg Info** (version, update check), **Appearance** (theme, accent color, card layout — glass overlay or text below the card — and album art corners), **Playback** (queue behavior, mini player, audio), **Library** (sorting and result display), **Export & Rockbox**, **Smart Transform & Metadata Editing**, **Offline**, **Server** (connection, folders, device and library stats), and **Development**.
+**Settings** is organized in collapsible sections: **Muorg Info** (version, update check), **Appearance** (theme, accent color, card layout — glass overlay or text below the card — and album art corners), **Playback** (queue behavior, mini player, audio), **Library** (sorting and result display), **Export & Rockbox**, **Smart Transform & Metadata Editing**, **Offline**, **Server** (connection, folders, device and library stats), and **Development**. Server settings include the opt-in scheduled-refresh intervals, scan history/retry, and Continue Listening controls.
 
 <div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start" }}>
   <img src="/img/screenshots/desktop-settings.jpg" alt="Desktop app settings (light)" style={{ width: "49%" }} />

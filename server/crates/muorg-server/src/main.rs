@@ -171,6 +171,10 @@ async fn main() {
         let conn = catalog.db.lock().unwrap();
         let ninety_days = 90 * 24 * 60 * 60;
         let _ = muorg_core::catalog::prune_play_history(&conn, ninety_days);
+        let _ = muorg_core::catalog::prune_playback_state(
+            &conn,
+            muorg_core::catalog::PLAYBACK_STATE_MAX_AGE_MS,
+        );
     }
 
     let addr: SocketAddr = format!("{}:{}", config.server.host, config.server.port)
@@ -227,6 +231,12 @@ async fn main() {
     };
     let state = Arc::new(state_builder);
 
+    // Any `running` row left by a previous process is interrupted before new
+    // startup/scheduler work begins, so history offers Retry instead of spinning.
+    if let Err(error) = muorg_server::scans::reconcile_scan_runs(&state, true).await {
+        tracing::error!("startup scan-history reconciliation failed: {error}");
+    }
+
     // mDNS discovery starts here rather than in `AppState::new` so a test
     // server never opens the sweep's per-interface sockets.
     state
@@ -247,48 +257,58 @@ async fn main() {
         });
     }
 
-    // The startup scan runs in the background so the listener is up
-    // immediately; /api/health reports "Scanning" until it finishes.
+    // Startup scans run in the background so the listener is up immediately.
+    // TOML roots are insert-if-new, then every active DB root is scanned with
+    // save_root=false; removed roots stay removed and DB-only roots are included.
     if config.library.scan_on_startup {
-        let catalog = catalog.clone();
-        let scanning = state.scanning.clone();
-        let roots = config.library.content_paths.clone();
-        tokio::task::spawn_blocking(move || {
-            scanning.store(true, std::sync::atomic::Ordering::SeqCst);
-            for root in &roots {
-                tracing::info!(path = root, "scanning library");
-                let conn = catalog.db.lock().unwrap();
-                if let Err(e) = muorg_core::catalog::save_roots(&conn, std::slice::from_ref(root)) {
-                    tracing::error!(path = root, "save_roots failed: {e}");
-                    continue;
+        let scan_state = state.clone();
+        let configured_roots = config.library.content_paths.clone();
+        tokio::spawn(async move {
+            // Outer activity covers registration and gaps between roots; each
+            // leader adds its own counted guard for concurrent manual scans.
+            let _activity = scan_state
+                .scan_coordinator
+                .activity_guard(scan_state.scanning.clone());
+            let mut configured = configured_roots;
+            configured.extend(
+                scan_state
+                    .remotes
+                    .all()
+                    .iter()
+                    .map(|remote| remote.root_uri()),
+            );
+            let roots = match muorg_server::scans::prepare_startup_roots(
+                &scan_state,
+                &configured,
+            )
+            .await
+            {
+                Ok(roots) => roots,
+                Err(error) => {
+                    tracing::error!("startup root registration failed: {error}");
+                    return;
                 }
-                match muorg_core::catalog::rescan_root(&conn, root) {
-                    Ok(n) => tracing::info!(path = root, tracks = n, "scan complete"),
-                    Err(e) => tracing::error!(path = root, "scan failed: {e}"),
+            };
+            for root in roots {
+                tracing::info!(path = %root, "scanning library");
+                match muorg_server::scans::scan_root(&scan_state, &root, "startup").await {
+                    Ok(summary) => tracing::info!(
+                        path = %root,
+                        added = summary.added,
+                        updated = summary.updated,
+                        removed = summary.removed,
+                        failed = summary.failed,
+                        "scan complete"
+                    ),
+                    Err(e) => tracing::error!(path = %root, "scan failed: {e}"),
                 }
             }
-            scanning.store(false, std::sync::atomic::Ordering::SeqCst);
         });
     }
 
-    // Remote scans run in the background: a first-time index of a large bucket
-    // must not delay the listener, and the track list fills in as it goes.
-    if config.library.scan_on_startup && !state.remotes.is_empty() {
-        let st = state.clone();
-        let conc = state.remote_scan_concurrency;
-        tokio::spawn(async move {
-            for remote in st.remotes.all() {
-                let root = remote.root_uri();
-                tracing::info!(root = %root, "scanning remote library");
-                match muorg_server::storage::scan::scan_remote_root(&st, &remote, conc).await {
-                    Ok((upserted, removed)) => {
-                        tracing::info!(root = %root, upserted, removed, "remote scan complete")
-                    }
-                    Err(e) => tracing::error!(root = %root, "remote scan failed: {e}"),
-                }
-            }
-        });
-    }
+    // No watcher stack: this timer discovers due roots from the DB. With the
+    // default global/per-root intervals all zero, it performs no scans.
+    muorg_server::scans::start_scan_scheduler(state.clone());
 
     // Clean-up runs daily in the background. The startup run above already
     // happened, so the first tick is 24 h out.
@@ -307,6 +327,12 @@ async fn main() {
                 if let Err(e) = muorg_core::catalog::prune_play_history(&conn, ninety_days) {
                     tracing::error!("daily play-history prune failed: {e}");
                 }
+                if let Err(e) = muorg_core::catalog::prune_playback_state(
+                    &conn,
+                    muorg_core::catalog::PLAYBACK_STATE_MAX_AGE_MS,
+                ) {
+                    tracing::error!("daily playback-state prune failed: {e}");
+                }
             }
         });
     }
@@ -315,6 +341,7 @@ async fn main() {
     // hash-based move detection works and the suffix fallback is rarely needed.
     {
         let catalog = catalog.clone();
+        let scan_state = state.clone();
         tokio::task::spawn_blocking(move || {
             let mut after_id = 0i64;
             let mut done = 0u64;
@@ -341,6 +368,10 @@ async fn main() {
                     }
                     match muorg_core::catalog::compute_content_hash(std::path::Path::new(&path)) {
                         Ok(hash) => {
+                            // Hashing happens outside the locks. Only the small
+                            // DB write takes rename_lock, always before DB, so
+                            // it cannot refresh a row midway through resolve.
+                            let _move_guard = scan_state.rename_lock.blocking_lock();
                             let conn = catalog.db.lock().unwrap();
                             if let Err(e) =
                                 muorg_core::catalog::set_track_content_hash(&conn, id, &hash)

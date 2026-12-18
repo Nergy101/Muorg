@@ -56,6 +56,11 @@ pub struct LibraryConfig {
     pub content_paths: Vec<String>,
     #[serde(default = "default_true")]
     pub scan_on_startup: bool,
+    /// Optional global automatic-rescan interval. Zero (the default) disables
+    /// scheduled scans. A root_scan_prefs row overrides this value, including
+    /// an explicit zero; no row inherits it.
+    #[serde(default)]
+    pub rescan_interval_secs: u64,
     /// S3-compatible buckets indexed alongside `content_paths`.
     #[serde(default)]
     pub remotes: Vec<RemoteConfig>,

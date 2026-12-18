@@ -86,6 +86,32 @@ function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** Shared normalization for matching, origin counting, and destination output. */
+function templateSegments(template: string): string[] {
+  return template
+    .trim()
+    .split("/")
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+}
+
+function isDotSegment(segment: string): boolean {
+  return segment === "." || segment === "..";
+}
+
+function hasDotPathSegment(value: string): boolean {
+  return value
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((segment) => segment.trim())
+    .some(isDotSegment);
+}
+
+/** Smart Transform templates may not traverse through dot path segments. */
+export function hasDotTemplateSegment(template: string): boolean {
+  return hasDotPathSegment(template);
+}
+
 /** Parse one format segment that may contain multiple placeholders, e.g. "<TrackNumber> - <TrackTitle>.<Format>". */
 function parseSegment(formatSegment: string, pathSegment: string): Record<string, string> | null {
   const placeholders = [...formatSegment.matchAll(/<([^>]+)>/g)].map((m) => m[1]);
@@ -123,6 +149,7 @@ export function buildTransformPath(
   destTemplate: string,
   path: string,
 ): string | null {
+  if (hasDotTemplateSegment(originTemplate) || hasDotTemplateSegment(destTemplate)) return null;
   const vars = extractMetadataFromPath(originTemplate, path);
   if (!vars) return null;
 
@@ -131,19 +158,19 @@ export function buildTransformPath(
     lowerVars[k.toLowerCase()] = v;
   }
 
-  const originSegmentCount = originTemplate.trim().split("/").filter(Boolean).length;
+  const originSegmentCount = templateSegments(originTemplate).length;
   const pathNormalized = path.replace(/\\/g, "/");
   const pathSegments = pathNormalized.split("/").filter(Boolean);
   const isAbsolute = pathNormalized.startsWith("/");
   const prefixSegments = pathSegments.slice(0, pathSegments.length - originSegmentCount);
   const prefix = (isAbsolute ? "/" : "") + prefixSegments.join("/");
 
-  const destSegments = destTemplate.trim().split("/").filter(Boolean);
+  const destSegments = templateSegments(destTemplate);
   const filled = destSegments.map((seg) =>
     seg.replace(/<([^>]+)>/g, (_, name) => lowerVars[name.toLowerCase()] ?? `<${name}>`),
   );
 
-  if (filled.some((s) => /<[^>]+>/.test(s))) return null;
+  if (filled.some((s) => /<[^>]+>/.test(s) || hasDotPathSegment(s))) return null;
 
   return prefix ? `${prefix}/${filled.join("/")}` : `/${filled.join("/")}`;
 }
@@ -155,7 +182,7 @@ export function extractMetadataFromPath(
   const trimmed = formatTemplate.trim();
   if (!trimmed) return null;
 
-  const formatSegments = trimmed.split("/").map((s) => s.trim()).filter(Boolean);
+  const formatSegments = templateSegments(trimmed);
   const pathNormalized = path.replace(/\\/g, "/");
   const pathSegments = pathNormalized.split("/").filter(Boolean);
 

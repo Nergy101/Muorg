@@ -110,6 +110,7 @@
   <SelectionBar />
   <PlaylistDuplicateDialog />
   <KeyMapModal />
+  <CommandPalette />
   <AppTooltip />
   <MetadataEditorHost />
 </template>
@@ -130,10 +131,12 @@ import SelectionBar from "./components/SelectionBar.vue";
 import PlaylistDuplicateDialog from "./components/PlaylistDuplicateDialog.vue";
 import MetadataEditorHost from "./components/metadata/MetadataEditorHost.vue";
 import KeyMapModal from "./components/KeyMapModal.vue";
+import CommandPalette from "./components/CommandPalette.vue";
 import AppTooltip from "./components/AppTooltip.vue";
 import { installTooltips } from "./composables/useTooltips";
 import { usePlayerStore } from "./stores/player";
 import { useProfilesStore } from "./stores/profiles";
+import { useContinueListeningStore } from "./stores/continueListening";
 import { useSettingsStore } from "./stores/settings";
 import { useSwipeNavigate } from "./composables/useSwipeNavigate";
 import { useIosPwa } from "./composables/useIosPwa";
@@ -159,6 +162,10 @@ const profilesStore = useProfilesStore();
 // Re-read the per-server profile choice, then load the server's profiles.
 profilesStore.bindContext();
 void profilesStore.refresh();
+// Opt-in Continue Listening publisher/poller. It has no keyboard or palette
+// hooks and never applies remote state without the Home card's Resume action.
+const continueListening = useContinueListeningStore();
+void continueListening.start();
 // Desktop transport keys (Space/K, ←/→, J/L, Ctrl+←/→, M).
 useKeyboardShortcuts();
 // Hover/focus descriptions for every control with an accessible name.

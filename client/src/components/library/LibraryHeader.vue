@@ -159,11 +159,10 @@ function onGlobalKeydown(e: KeyboardEvent) {
       return;
     }
 
-    if (e.key === "k") {
-      e.preventDefault();
-      emit("openKeyMap");
-      return;
-    }
+    // mod+K is intentionally not handled here: the live binding is TopBar's
+    // command-palette toggle. This component is orphaned (nothing mounts it),
+    // but if it ever returns, a second mod+K handler here would double-fire
+    // with TopBar's. The header's key-map *button* still emits openKeyMap.
 
     if (e.key === "t") {
       e.preventDefault();

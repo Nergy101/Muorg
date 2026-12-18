@@ -1,7 +1,7 @@
 use muorg_core::catalog::Catalog;
+use muorg_server::build_router;
 use muorg_server::config::TranscodingConfig;
 use muorg_server::state::AppState;
-use muorg_server::build_router;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -77,10 +77,15 @@ impl TestServer {
 
         // Spawn the server in the background.
         tokio::spawn(async move {
-            axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-                .with_graceful_shutdown(async { shutdown_rx.await.ok(); })
-                .await
-                .ok();
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .with_graceful_shutdown(async {
+                shutdown_rx.await.ok();
+            })
+            .await
+            .ok();
         });
 
         // Brief pause to let the server start listening.

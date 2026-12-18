@@ -216,6 +216,12 @@ pub struct BrowseConfig {
 
 pub struct AppState {
     pub catalog: Arc<Catalog>,
+    /// Serializes the complete check -> move -> catalog-update section for
+    /// legacy renames, Smart Transform apply/rollback, and reconciliation.
+    pub rename_lock: tokio::sync::Mutex<()>,
+    /// Shared manual/startup/scheduled/retry scan execution and active-root
+    /// coalescing. Kept on AppState so all routers and the scheduler agree.
+    pub scan_coordinator: Arc<crate::scans::ScanCoordinator>,
     pub backup_dir: PathBuf,
     pub backup_retention_count: usize,
     pub auto_tag: AutoTagService,
@@ -243,9 +249,10 @@ pub struct AppState {
     /// [`AppState::with_image_fetch`] rather than through `new`, which has
     /// enough positional arguments already.
     pub image_fetch: ImageFetchConfig,
-    /// True while the startup library scan is still running. `GET /api/health`
-    /// reports `Scanning` instead of `Healthy` so a healthcheck can tell "up
-    /// but busy" from "up and ready".
+    /// True while any startup/manual/scheduled/retry scan activity is running.
+    /// The coordinator refcounts concurrent roots. `GET /api/health` reports
+    /// `Scanning` instead of `Healthy` so a healthcheck can tell "up but busy"
+    /// from "up and ready".
     pub scanning: Arc<AtomicBool>,
     /// From `[library] content_paths` / `browse_roots`. Set with
     /// [`AppState::with_browse`] rather than through `new`, which has enough
@@ -271,6 +278,8 @@ impl AppState {
     ) -> Self {
         Self {
             catalog,
+            rename_lock: tokio::sync::Mutex::new(()),
+            scan_coordinator: Arc::new(crate::scans::ScanCoordinator::new()),
             backup_dir,
             backup_retention_count,
             auto_tag: AutoTagService::new(),

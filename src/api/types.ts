@@ -39,7 +39,35 @@ export type Present<T> = T extends readonly (infer E)[]
 
 // ---------------------------------------------------------------- catalog ---
 
-export type CatalogTrack = AlwaysPresent<Schemas["CatalogTrack"]>;
+type CatalogTrackWire = AlwaysPresent<Schemas["CatalogTrack"]>;
+/** Lifecycle keys are optional on cached/older-server catalog objects. */
+export type CatalogTrack = Omit<CatalogTrackWire, "archived_at" | "deleted_at"> & {
+  archived_at?: number | null;
+  deleted_at?: number | null;
+};
+/** The resolve response proves both markers on its hidden loser. */
+export type ArchivedCatalogTrack = CatalogTrack & {
+  archived_at: number;
+  deleted_at: number;
+};
+export type DuplicateFieldChoice = Schemas["DuplicateFieldChoice"];
+export type DuplicateRatingChoice = Schemas["DuplicateRatingChoice"];
+export type DuplicateResolveResponse = Omit<
+  AlwaysPresent<Schemas["DuplicateResolveResponse"]>,
+  "keeper" | "archived_loser"
+> & {
+  keeper: CatalogTrack;
+  archived_loser: ArchivedCatalogTrack;
+};
+/** Client-friendly resolve input; the wrapper maps it to snake_case wire keys. */
+export interface DuplicateResolveRequest {
+  keeperId: number;
+  duplicateId: number;
+  fieldChoices: Partial<Record<string, DuplicateFieldChoice>>;
+  ratingChoice?: DuplicateRatingChoice;
+  backupBeforeWrite?: boolean;
+}
+
 export type LibraryStats = AlwaysPresent<Schemas["LibraryStats"]>;
 export type TrackLyrics = AlwaysPresent<Schemas["TrackLyrics"]>;
 export type TrackMetadata = AlwaysPresent<Schemas["TrackMetadata"]>;
@@ -48,6 +76,21 @@ export type TrackBackupRecord = AlwaysPresent<Schemas["TrackBackupRecord"]>;
 export type BatchMetadataItem = Schemas["BatchMetadataItem"];
 export type MatchCandidate = AlwaysPresent<Schemas["MatchCandidate"]>;
 export type RenameCollision = AlwaysPresent<Schemas["RenameCollision"]>;
+export type SmartTransformEntryStatus = Schemas["SmartTransformEntryStatus"];
+export type SmartTransformManifestStatus = Schemas["SmartTransformManifestStatus"];
+export type SmartTransformDiffItem = AlwaysPresent<Schemas["SmartTransformDiffItem"]>;
+export type SmartTransformDryRunResponse = AlwaysPresent<Schemas["SmartTransformDryRunResponse"]>;
+export type SmartTransformManifestEntry = AlwaysPresent<Schemas["SmartTransformManifestEntry"]>;
+export type SmartTransformManifestSummary = AlwaysPresent<Schemas["SmartTransformManifestSummary"]>;
+export type SmartTransformManifestDetail = Omit<
+  AlwaysPresent<Schemas["SmartTransformManifestDetail"]>,
+  "entries"
+> & { entries: SmartTransformManifestEntry[] };
+/** Client-friendly plan shape; wrappers map it to the wire's `track_id`. */
+export interface SmartTransformPlanItem {
+  id: number;
+  newPath: string;
+}
 
 // -------------------------------------------------- listening statistics ---
 
@@ -72,6 +115,14 @@ export type Profile = AlwaysPresent<Schemas["Profile"]>;
 /** Request body for `POST /api/profiles`. */
 export type ProfileBody = Schemas["ProfileBody"];
 
+// --------------------------------------------------------------- playback ---
+
+/** Latest opt-in Continue Listening state for a listening profile. */
+export type PlaybackState = AlwaysPresent<Schemas["PlaybackState"]>;
+/** Client-published Continue Listening state; `updated_at` is server-owned. */
+export type PlaybackStateInput = Schemas["PlaybackStateInput"];
+export type DeletePlaybackStateBody = Schemas["DeletePlaybackStateBody"];
+
 // -------------------------------------------------------------- playlists ---
 
 export type Playlist = AlwaysPresent<Schemas["Playlist"]>;
@@ -91,6 +142,21 @@ export type BrowseResponse = AlwaysPresent<Schemas["BrowseResponse"]>;
 export type ConfigEntry = AlwaysPresent<Schemas["ConfigEntry"]>;
 export type ConfigSectionView = AlwaysPresent<Schemas["ConfigSectionView"]>;
 export type RescanResult = AlwaysPresent<Schemas["RescanResult"]>;
+export type ScanFailure = AlwaysPresent<Schemas["ScanFailure"]>;
+export type RootScanPref = AlwaysPresent<Schemas["RootScanPref"]>;
+export type ScanRun = Omit<AlwaysPresent<Schemas["ScanRun"]>, "failures"> & {
+  failures: ScanFailure[];
+};
+export type ScanHistoryResponse = Omit<
+  AlwaysPresent<Schemas["ScanHistoryResponse"]>,
+  "runs" | "root_prefs"
+> & {
+  runs: ScanRun[];
+  root_prefs: RootScanPref[];
+};
+/** Request bodies for `PUT`/`DELETE /api/admin/scan-prefs`. */
+export type ScanPrefsBody = Schemas["ScanPrefsBody"];
+export type DeleteScanPrefsBody = Schemas["DeleteScanPrefsBody"];
 export type FetchedImage = AlwaysPresent<Schemas["FetchedImage"]>;
 export type ErrorResponse = AlwaysPresent<Schemas["ErrorResponse"]>;
 

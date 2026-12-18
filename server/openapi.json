@@ -328,9 +328,25 @@
               "null"
             ]
           },
+          "archived_at": {
+            "description": "Set only for the explicit duplicate-resolution archive. The file stays\nat `path`; `deleted_at` hides the row from all existing library reads.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "artist": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "deleted_at": {
+            "description": "Soft-deletion marker. Archived rows carry both markers so GC can tell\nthem apart from ordinary deleted rows and never purge them.",
+            "format": "int64",
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -514,6 +530,116 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "DeletePlaybackStateBody": {
+        "properties": {
+          "device_id": {
+            "description": "Only the device that owns the current row may delete it.",
+            "type": "string"
+          },
+          "profile_id": {
+            "description": "Listening profile; omitted means the default profile (1).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "device_id"
+        ],
+        "type": "object"
+      },
+      "DeleteScanPrefsBody": {
+        "properties": {
+          "root_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "root_path"
+        ],
+        "type": "object"
+      },
+      "DuplicateFieldChoice": {
+        "enum": [
+          "keeper",
+          "duplicate"
+        ],
+        "type": "string"
+      },
+      "DuplicateRatingChoice": {
+        "enum": [
+          "max",
+          "keeper",
+          "duplicate",
+          "clear"
+        ],
+        "type": "string"
+      },
+      "DuplicateResolveBody": {
+        "properties": {
+          "backup_before_write": {
+            "description": "Passed through to the existing local/remote metadata writer.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "duplicate_id": {
+            "description": "Live duplicate that will be archived, never file-deleted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "field_choices": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DuplicateFieldChoice"
+            },
+            "description": "Metadata field name -> `keeper` or `duplicate`. Missing fields stay with\nthe keeper; unknown fields are rejected.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "keeper_id": {
+            "description": "Live track that remains in the library.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "rating_choice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DuplicateRatingChoice",
+                "description": "`max` (the default), `keeper`, `duplicate`, or `clear`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "keeper_id",
+          "duplicate_id"
+        ],
+        "type": "object"
+      },
+      "DuplicateResolveResponse": {
+        "properties": {
+          "archived_loser": {
+            "$ref": "#/components/schemas/CatalogTrack",
+            "description": "Loaded through the explicit hidden-row path, so its archive markers and\noriginal local/remote path are returned even though normal reads hide it."
+          },
+          "keeper": {
+            "$ref": "#/components/schemas/CatalogTrack"
+          }
+        },
+        "required": [
+          "keeper",
+          "archived_loser"
         ],
         "type": "object"
       },
@@ -878,6 +1004,108 @@
         ],
         "type": "object"
       },
+      "PlaybackState": {
+        "description": "Latest Continue Listening state for one profile.",
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string"
+          },
+          "position_secs": {
+            "format": "double",
+            "type": "number"
+          },
+          "profile_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "queue_ids": {
+            "description": "Live queue ids in their original order, with unknown ids removed.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "queue_index": {
+            "description": "Index of `track_id` after unknown queue ids were removed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "track_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "updated_at": {
+            "description": "Server-assigned Unix epoch milliseconds, strictly increasing per write.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profile_id",
+          "device_id",
+          "device_name",
+          "track_id",
+          "position_secs",
+          "queue_ids",
+          "queue_index",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "PlaybackStateInput": {
+        "description": "Client-published portion of a Continue Listening state.",
+        "properties": {
+          "device_id": {
+            "description": "Stable per-installation UUID generated by the client.",
+            "type": "string"
+          },
+          "device_name": {
+            "description": "Human-readable device label shown on the Continue Listening card.",
+            "type": "string"
+          },
+          "position_secs": {
+            "description": "Current offset in seconds. Clamped to the live track's duration.",
+            "format": "double",
+            "type": "number"
+          },
+          "profile_id": {
+            "description": "Listening profile. Omitted means the invisible default profile (1).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "queue_ids": {
+            "description": "Ordered queue, including the current track at `queue_index`.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "queue_index": {
+            "description": "Index of `track_id` in `queue_ids`. Clamped into the queue bounds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "track_id": {
+            "description": "Current catalog track id.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "device_id",
+          "device_name",
+          "track_id",
+          "position_secs",
+          "queue_ids",
+          "queue_index"
+        ],
+        "type": "object"
+      },
       "Playlist": {
         "properties": {
           "icon": {
@@ -1161,20 +1389,216 @@
               "string",
               "null"
             ]
+          },
+          "save_root": {
+            "description": "Legacy requests default to true for add-folder compatibility. Manual\nRescan controls send false so they can never resurrect a removed root.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "type": "object"
       },
       "RescanResult": {
         "properties": {
+          "added": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/ScanFailure"
+            },
+            "type": "array"
+          },
+          "removed": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "tracks_added": {
+            "description": "Legacy rows-written alias: added + updated. It remains present for older\ndesktop/web/Android callers; new clients should use the detailed counts.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "updated": {
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           }
         },
         "required": [
-          "tracks_added"
+          "tracks_added",
+          "added",
+          "updated",
+          "removed",
+          "failed",
+          "failures"
+        ],
+        "type": "object"
+      },
+      "RootScanPref": {
+        "properties": {
+          "interval_secs": {
+            "description": "Zero is an explicit per-root opt-out. No row means inherit the global.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "root_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "root_path",
+          "interval_secs"
+        ],
+        "type": "object"
+      },
+      "ScanFailure": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "path": {
+            "description": "The local path or remote URI that could not be read.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "error"
+        ],
+        "type": "object"
+      },
+      "ScanHistoryResponse": {
+        "properties": {
+          "global_interval_secs": {
+            "description": "The TOML default inherited by roots without an explicit preference.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "root_prefs": {
+            "items": {
+              "$ref": "#/components/schemas/RootScanPref"
+            },
+            "type": "array"
+          },
+          "runs": {
+            "description": "Recent runs, newest first, including running rows and failure details.",
+            "items": {
+              "$ref": "#/components/schemas/ScanRun"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs",
+          "root_prefs",
+          "global_interval_secs"
+        ],
+        "type": "object"
+      },
+      "ScanPrefsBody": {
+        "properties": {
+          "interval_secs": {
+            "description": "Zero explicitly disables this root, even when the global default is on.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "root_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "root_path",
+          "interval_secs"
+        ],
+        "type": "object"
+      },
+      "ScanRun": {
+        "properties": {
+          "added": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error": {
+            "description": "A root-level error, if the scan could not complete. Per-file errors are\nin `failures` instead.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failed": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/ScanFailure"
+            },
+            "type": "array"
+          },
+          "finished_at": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "removed": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "root_path": {
+            "type": "string"
+          },
+          "started_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "description": "`running`, `completed`, or `failed`.",
+            "type": "string"
+          },
+          "trigger": {
+            "description": "`manual`, `startup`, `schedule`, or `retry`.",
+            "type": "string"
+          },
+          "updated": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "root_path",
+          "trigger",
+          "status",
+          "started_at",
+          "added",
+          "updated",
+          "removed",
+          "failed",
+          "failures"
         ],
         "type": "object"
       },
@@ -1249,6 +1673,235 @@
         },
         "required": [
           "rules_json"
+        ],
+        "type": "object"
+      },
+      "SmartTransformDiffItem": {
+        "properties": {
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "new_path": {
+            "type": "string"
+          },
+          "old_path": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SmartTransformEntryStatus"
+          },
+          "track_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "track_id",
+          "old_path",
+          "new_path",
+          "status"
+        ],
+        "type": "object"
+      },
+      "SmartTransformDryRunResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SmartTransformDiffItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "SmartTransformEntryStatus": {
+        "enum": [
+          "pending",
+          "ready",
+          "noop",
+          "source-missing",
+          "exists",
+          "duplicate",
+          "catalog-owned",
+          "outside-root",
+          "error",
+          "applied",
+          "unconfirmed",
+          "failed",
+          "rolled-back",
+          "rollback-failed"
+        ],
+        "type": "string"
+      },
+      "SmartTransformItem": {
+        "properties": {
+          "new_path": {
+            "type": "string"
+          },
+          "track_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "track_id",
+          "new_path"
+        ],
+        "type": "object"
+      },
+      "SmartTransformManifestDetail": {
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/SmartTransformManifestEntry"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rolled_back_at": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/SmartTransformManifestStatus"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "status",
+          "entries"
+        ],
+        "type": "object"
+      },
+      "SmartTransformManifestEntry": {
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "new_path": {
+            "type": "string"
+          },
+          "old_path": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SmartTransformEntryStatus"
+          },
+          "track_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "track_id",
+          "old_path",
+          "new_path",
+          "status"
+        ],
+        "type": "object"
+      },
+      "SmartTransformManifestStatus": {
+        "enum": [
+          "applying",
+          "applied",
+          "partial",
+          "unconfirmed",
+          "failed",
+          "rolling-back",
+          "rolled-back",
+          "rollback-failed"
+        ],
+        "type": "string"
+      },
+      "SmartTransformManifestSummary": {
+        "properties": {
+          "applied": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rolled_back": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rolled_back_at": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/SmartTransformManifestStatus"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unconfirmed": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "status",
+          "total",
+          "applied",
+          "rolled_back",
+          "failed",
+          "unconfirmed"
+        ],
+        "type": "object"
+      },
+      "SmartTransformRequest": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SmartTransformItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -2412,6 +3065,82 @@
             },
             "description": "Scan finished"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Malformed JSON body or content type"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "save_root=false and the root is not active"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Rescan one root, or every DB root when no body is sent. All execution,\nlocking, and history persistence is shared with scheduled and retry scans.",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/admin/scan-prefs": {
+      "delete": {
+        "operationId": "delete_scan_prefs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteScanPrefsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Root scan preference cleared"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Root is not an existing active library root"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -2428,7 +3157,165 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Rescan one root, or every root when no body is sent.",
+        "summary": "Clear an explicit preference so the root inherits the server default.",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "operationId": "set_scan_prefs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScanPrefsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RootScanPref"
+                }
+              }
+            },
+            "description": "Root scan preference saved"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid root or interval"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Set a root's explicit automatic-rescan interval. A saved zero overrides the\nglobal default; roots with no row inherit `[library] rescan_interval_secs`.",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/admin/scans": {
+      "get": {
+        "operationId": "list_scans",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanHistoryResponse"
+                }
+              }
+            },
+            "description": "Recent scan runs and root preferences"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Return recent persistent scan runs and the per-root scheduling prefs.",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/admin/scans/{id}/retry": {
+      "post": {
+        "operationId": "retry_scan",
+        "parameters": [
+          {
+            "description": "Previous scan run id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RescanResult"
+                }
+              }
+            },
+            "description": "Retry finished"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Scan run not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The run's root is no longer active"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Retry the root associated with a previous run as a new persistent run.",
         "tags": [
           "Admin"
         ]
@@ -3051,6 +3938,202 @@
         ],
         "tags": [
           "Catalog / Play History"
+        ]
+      }
+    },
+    "/api/playback/state": {
+      "delete": {
+        "operationId": "delete_playback_state",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeletePlaybackStateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Device-owned state cleared, or already absent"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid device id"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unknown profile"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Clear state only if the current row is owned by the calling device. A late\nopt-out from device A therefore cannot erase device B's newer state.",
+        "tags": [
+          "Playback"
+        ]
+      },
+      "get": {
+        "operationId": "get_playback_state",
+        "parameters": [
+          {
+            "description": "Listening profile; omitted means the default profile (1).",
+            "in": "query",
+            "name": "profile_id",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PlaybackState"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Latest state, or null when none exists"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unknown profile"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Fetch the latest state for a profile, or `null` when none is resumable.",
+        "tags": [
+          "Playback"
+        ]
+      },
+      "put": {
+        "operationId": "put_playback_state",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybackStateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybackState"
+                }
+              }
+            },
+            "description": "Published state with unknown queue ids filtered"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid device, position, queue or index"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unknown profile or non-live current track"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Publish the latest playback state for a profile. The server stamps and\nmonotonically orders writes; device clocks are never trusted.",
+        "tags": [
+          "Playback"
         ]
       }
     },
@@ -5022,6 +6105,83 @@
         ]
       }
     },
+    "/api/tracks/duplicates/resolve": {
+      "post": {
+        "description": "Chosen tags are written to the keeper first, reusing the existing local and\nremote metadata writer. The complete catalog merge then runs in one DB\ntransaction and archives the loser by setting both `archived_at` and\n`deleted_at`; the file stays at its current path and is hidden from normal\nlibrary reads. GC and purge-deleted explicitly exclude archived rows.\n\nPartial-failure contract: a file-write error aborts before the merge; apart\nfrom an optional backup record created by the existing writer, no track,\nhistory or playlist changes are made. If post-write hashing or the subsequent\ntransaction fails or detects a concurrent edit, the merge rolls back\ncompletely—no archive, delete, counter/history/playlist move—but the keeper's\nfile may already contain the chosen tags. A later scan can reconcile those\ntags. No file is moved or deleted in either case.",
+        "operationId": "resolveDuplicate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateResolveBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicateResolveResponse"
+                }
+              }
+            },
+            "description": "Updated keeper and archived loser"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not a genuine duplicate pair or invalid field choice"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Either track is missing or no longer live"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A track changed during the resolve"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Resolve one genuine normalized artist+album+title duplicate pair.",
+        "tags": [
+          "Tracks"
+        ]
+      }
+    },
     "/api/tracks/metadata/batch": {
       "post": {
         "operationId": "batch_patch_metadata",
@@ -5188,6 +6348,273 @@
           }
         ],
         "summary": "Pre-flight for a batch rename: report the destinations that are already\ntaken on disk, or that more than one item in the batch targets. Lets a\nclient offer cancel/override before any file moves.",
+        "tags": [
+          "Tracks"
+        ]
+      }
+    },
+    "/api/tracks/smart-transform/apply": {
+      "post": {
+        "operationId": "smart_transform_apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartTransformRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartTransformManifestDetail"
+                }
+              }
+            },
+            "description": "Persistent manifest with per-entry outcomes"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Batch is not ready; nothing was moved"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Apply a fully ready batch and persist its rename manifest. Any dry-run\nproblem refuses the whole request before the first file move. Finalization\nis attempted on ordinary error exits; lazy reconciliation covers crashes.",
+        "tags": [
+          "Tracks"
+        ]
+      }
+    },
+    "/api/tracks/smart-transform/dry-run": {
+      "post": {
+        "operationId": "smart_transform_dry_run",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartTransformRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartTransformDryRunResponse"
+                }
+              }
+            },
+            "description": "Per-track dry-run diff"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Inspect a batch without changing files or catalog state.",
+        "tags": [
+          "Tracks"
+        ]
+      }
+    },
+    "/api/tracks/smart-transform/manifests": {
+      "get": {
+        "operationId": "smart_transform_list_manifests",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SmartTransformManifestSummary"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Recent rename manifests"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Reconcile interrupted work, then list the 100 most recent manifests.",
+        "tags": [
+          "Tracks"
+        ]
+      }
+    },
+    "/api/tracks/smart-transform/manifests/{id}": {
+      "get": {
+        "operationId": "smart_transform_get_manifest",
+        "parameters": [
+          {
+            "description": "Manifest id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartTransformManifestDetail"
+                }
+              }
+            },
+            "description": "Manifest detail"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such manifest"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Reconcile interrupted work, then get one manifest and all of its entries.",
+        "tags": [
+          "Tracks"
+        ]
+      }
+    },
+    "/api/tracks/smart-transform/manifests/{id}/rollback": {
+      "post": {
+        "operationId": "smart_transform_rollback",
+        "parameters": [
+          {
+            "description": "Manifest id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartTransformManifestDetail"
+                }
+              }
+            },
+            "description": "Updated manifest after rollback"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rollback is complete, active, or has no applied or unconfirmed entries"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such manifest"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Reverse the Ready subset of applied entries and explicitly retry unresolved\nones when storage confirms the source. Ordinary refusals become\nrollback-failed; divergent catalog/storage evidence stays unconfirmed with\nits original error. Neither kind blocks healthy entries. Completed/concurrent\nrollbacks are refused; interrupted work is reconciled before evaluation.",
         "tags": [
           "Tracks"
         ]
@@ -5979,6 +7406,74 @@
         ]
       }
     },
+    "/api/tracks/{id}/unarchive": {
+      "post": {
+        "operationId": "unarchiveTrack",
+        "parameters": [
+          {
+            "description": "Archived track id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogTrack"
+                }
+              }
+            },
+            "description": "Restored live track"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid API key"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such archived track"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Track is not archived or its library root is not active"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Make an archived duplicate visible again without moving its file. History\nmerged into the keeper stays there; play counters are rebuilt from any raw\nrows still pointing at this row.",
+        "tags": [
+          "Tracks"
+        ]
+      }
+    },
     "/castproxy/{token}": {
       "get": {
         "operationId": "proxy_audio",
@@ -6204,6 +7699,10 @@
     {
       "description": "Optional per-person scoping of plays and listening stats",
       "name": "Profiles"
+    },
+    {
+      "description": "Opt-in cross-device Continue Listening state",
+      "name": "Playback"
     },
     {
       "description": "Token issuing and audio delivery",

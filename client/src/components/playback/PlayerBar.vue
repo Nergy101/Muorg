@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { registerPlayerAudioElement } from "../../state/playerControls";
+import {
+  cancelPendingPausedResume,
+  matchesPendingPausedResume,
+  pausedResumeCastGuard,
+  pendingPausedResume,
+  registerPlayerAudioElement,
+  settlePendingPausedResume,
+  type PendingPausedResume,
+} from "../../state/playerControls";
 import { storeToRefs } from "pinia";
 import { useCatalogStore } from "../../stores/catalog";
 import { useSettingsStore } from "../../stores/settings";
@@ -23,12 +31,16 @@ import * as castApi from "../../api/cast";
 import { streamUrl } from "../../api/client";
 import {
   flacSeekOffset,
+  hasPlaybackActivity,
   isPlayingNow,
   peekPlayFuture,
   playHistory,
+  playbackPositionSecs,
   recordPlayHistory,
   stepBackPlayHistory,
 } from "../../state/playback";
+import { isControlTarget, isDialogOpen } from "@shared/utils/keyboardGuards";
+import { commandPaletteOpen, keyMapOpen } from "../../state/commandPalette";
 
 const emit = defineEmits<{
   (e: "expand"): void;
@@ -116,6 +128,9 @@ watch(isPlaying, (v) => {
   isPlayingNow.value = v;
 });
 const audioSrc = ref("");
+// Invalidates both the async stream-token write and its continuation when a
+// newer track is selected. This is also the outer guard for paused resumes.
+let audioLoadSeq = 0;
 const currentTime = ref(0);
 const duration = ref(0);
 const isSeeking = ref(false);
@@ -218,6 +233,9 @@ watch(contextMenu, (menu) => {
     document.removeEventListener("keydown", onEscapeMenu);
   };
   const onEscapeMenu = (e: KeyboardEvent) => {
+    // A deeper handler (e.g. the command palette) already consumed this
+    // Escape — it must not also close this background menu.
+    if (e.defaultPrevented) return;
     if (e.key === "Escape") {
       closeContextMenu();
       document.removeEventListener("click", onOutside);
@@ -307,6 +325,8 @@ function onTimeUpdate() {
   if (isCasting.value && castStore.castStatus.status !== "playing") return;
   const effectiveTime = el.currentTime + flacSeekOffset.value;
   currentTime.value = effectiveTime;
+  playbackPositionSecs.value = effectiveTime;
+  if (effectiveTime > 0) hasPlaybackActivity.value = true;
   if ("mediaSession" in navigator && Number.isFinite(el.duration) && el.duration > 0) {
     navigator.mediaSession.setPositionState({
       duration: el.duration + flacSeekOffset.value,
@@ -388,8 +408,12 @@ function seekToMp3(secs: number) {
 }
 
 function seekTo(secs: number) {
+  // An explicit seek returns control from a remote paused handoff to the user.
+  cancelPendingPausedResume();
   const el = audioRef.value;
   currentTime.value = secs;
+  playbackPositionSecs.value = secs;
+  if (secs > 0) hasPlaybackActivity.value = true;
 
   if (isCasting.value) {
     // Pause local audio, seek both, wait for cast to confirm playing before resuming
@@ -560,7 +584,8 @@ async function updateMediaSession(track: CatalogTrack | null) {
   });
 }
 
-async function loadAudioBlobForCurrent(track: CatalogTrack) {
+async function loadAudioBlobForCurrent(track: CatalogTrack, loadSeq: number) {
+  if (loadSeq !== audioLoadSeq) return;
   const path = track.path;
   const cached = audioCache.get(path);
 
@@ -575,6 +600,7 @@ async function loadAudioBlobForCurrent(track: CatalogTrack) {
   }
   isPlaying.value = false;
   currentTime.value = 0;
+  playbackPositionSecs.value = 0;
   duration.value = 0;
   flacSeekOffset.value = 0;
 
@@ -584,12 +610,14 @@ async function loadAudioBlobForCurrent(track: CatalogTrack) {
     return;
   }
 
-  // Issue a short-lived stream token and use it as the audio src.
+  // Issue a short-lived stream token and use it as the audio src. A late token
+  // for an older selection must not replace the newer track's source.
   try {
     const token = await catalogApi.issueStreamToken(track.id);
+    if (loadSeq !== audioLoadSeq) return;
     audioSrc.value = streamUrl(track.id, token);
   } catch {
-    audioSrc.value = "";
+    if (loadSeq === audioLoadSeq) audioSrc.value = "";
   }
 }
 
@@ -613,16 +641,100 @@ async function preloadNextTrack() {
   await preloadTrack(next);
 }
 
+/** Consume one explicit remote resume without entering any autoplay branch. */
+async function applyPendingPausedResume(
+  track: CatalogTrack,
+  request: PendingPausedResume,
+  loadSeq: number,
+): Promise<void> {
+  const el = audioRef.value;
+  if (
+    !el ||
+    loadSeq !== audioLoadSeq ||
+    singleTrack.value?.id !== track.id ||
+    !matchesPendingPausedResume(track.id, request.nonce)
+  ) {
+    settlePendingPausedResume(track.id, request.nonce, false);
+    return;
+  }
+
+  // This happens immediately after loadAudioBlobForCurrent resolves and before
+  // hasInitializedAutoplay/autoplayOnSelect/playRequestTrackId are consulted.
+  el.pause();
+  isPlaying.value = false;
+  hasInitializedAutoplay.value = true;
+  shouldAutoplayNextSelection = false;
+  if (store.playRequestTrackId === track.id) store.setPlayRequestTrackId(null);
+
+  let finished = false;
+  const finish = (applied: boolean): boolean => {
+    if (finished) return true;
+    finished = true;
+    settlePendingPausedResume(track.id, request.nonce, applied);
+    return true;
+  };
+  const applyIfMetadataReady = (): boolean => {
+    if (finished) return true;
+    if (
+      loadSeq !== audioLoadSeq ||
+      singleTrack.value?.id !== track.id ||
+      !matchesPendingPausedResume(track.id, request.nonce)
+    ) {
+      return finish(false);
+    }
+    // HAVE_METADATA = 1. Until then currentTime can throw or belong to the
+    // previous source, so leave the request pending for loadedmetadata.
+    if (el.readyState < 1) return false;
+    try {
+      el.pause();
+      el.currentTime = request.positionSecs;
+    } catch {
+      return finish(false);
+    }
+    isPlaying.value = false;
+    currentTime.value = request.positionSecs;
+    playbackPositionSecs.value = request.positionSecs;
+    flacSeekOffset.value = 0;
+    hasPlaybackActivity.value = true;
+    settingsStore.setSessionState(
+      store.queueTrackIds,
+      track.id,
+      request.positionSecs,
+      store.queueSplitIndex,
+    );
+    return finish(true);
+  };
+
+  // Let Vue attach audioSrc first; only then can readyState describe this track.
+  await nextTick();
+  if (applyIfMetadataReady()) return;
+  el.addEventListener("loadedmetadata", () => { applyIfMetadataReady(); }, { once: true });
+}
+
 watch(
   singleTrack,
   (track, oldTrack) => {
+    const pendingAtSelection = pendingPausedResume.value;
+    const resumeNonce = pendingAtSelection && pendingAtSelection.trackId === track?.id
+      ? pendingAtSelection.nonce
+      : null;
+    // A request for an older track must never seek or autoplay a newer one.
+    // Ordinary selection also releases a completed handoff's retained cast guard.
+    if (resumeNonce == null) cancelPendingPausedResume();
     // Reset the play-recorded flag whenever the track changes.
     if (track?.path !== oldTrack?.path) {
       playRecordedForCurrentTrack = false;
-      // Q31: remember what was actually played so Previous can step back through it.
-      recordPlayHistory(oldTrack?.id ?? null, track?.id ?? null);
+      // A remote adoption already replaced history; do not append the old local
+      // selection to it. All ordinary selections keep the existing Q31 behavior.
+      if (resumeNonce == null) {
+        recordPlayHistory(oldTrack?.id ?? null, track?.id ?? null);
+      }
     }
     if (!track) {
+      audioLoadSeq++;
+      audioRef.value?.pause();
+      playbackPositionSecs.value = 0;
+      hasPlaybackActivity.value = false;
       if (audioSrc.value) {
         revokeUrl(audioSrc.value);
         audioSrc.value = "";
@@ -651,12 +763,13 @@ watch(
 
     // Same file path means only metadata changed (e.g. after a metadata save + catalog
     // reload). Audio is already loaded and possibly playing — don't interrupt it.
-    if (track.path === oldTrack?.path) return;
+    if (track.path === oldTrack?.path && resumeNonce == null) return;
 
     // If a cast device is configured, load the new track on it and hold local
-    // audio until the cast confirms it's playing (pendingCastResume).
+    // audio until the cast confirms it's playing (pendingCastResume). An explicit
+    // paused handoff stays local and must never start cast playback either.
     const castDeviceId = castStore.connectedDeviceId;
-    if (castDeviceId) {
+    if (castDeviceId && resumeNonce == null) {
       const castDevice = castStore.discoveredDevices.find((d) => d.id === castDeviceId);
       if (castDevice) {
         castStore.setPendingCastResume(true);
@@ -670,7 +783,21 @@ watch(
       }
     }
 
-    loadAudioBlobForCurrent(track).then(() => {
+    const loadSeq = ++audioLoadSeq;
+    loadAudioBlobForCurrent(track, loadSeq).then(() => {
+      if (loadSeq !== audioLoadSeq || singleTrack.value?.id !== track.id) return;
+      const pending = pendingPausedResume.value;
+      if (pending?.trackId === track.id) {
+        if (!audioSrc.value) {
+          cancelPendingPausedResume(pending.nonce);
+          return;
+        }
+        void applyPendingPausedResume(track, pending, loadSeq);
+        return;
+      }
+      // The request that caused this load was cancelled or replaced; never fall
+      // through into startup restore or autoplay for the stale selection.
+      if (resumeNonce != null) return;
       if (!hasInitializedAutoplay.value) {
         hasInitializedAutoplay.value = true;
         // On startup, restore saved position if this is the previously playing track.
@@ -679,7 +806,11 @@ watch(
         if (savedId === track.id && savedPos > 0) {
           nextTick(() => {
             const el = audioRef.value;
-            if (el) el.currentTime = savedPos;
+            if (!el) return;
+            el.currentTime = savedPos;
+            currentTime.value = savedPos;
+            playbackPositionSecs.value = savedPos;
+            hasPlaybackActivity.value = true;
           });
         }
         return;
@@ -691,7 +822,12 @@ watch(
       shouldAutoplayNextSelection = false;
       nextTick(() => {
         const el = audioRef.value;
-        if (!el) return;
+        if (
+          !el ||
+          loadSeq !== audioLoadSeq ||
+          singleTrack.value?.id !== track.id ||
+          pausedResumeCastGuard.value != null
+        ) return;
         if (castStore.pendingCastResume) return; // cast will trigger play when it's ready
         // If we're casting and the cast already confirmed playing (pendingCastResume was
         // cleared before the blob finished loading), sync position before starting.
@@ -704,7 +840,14 @@ watch(
         // Call load() so WKWebView fully reinitializes the media pipeline after src
         // changes — without it, play() can fire the play event but produce no audio.
         el.load();
-        el.addEventListener("canplay", () => el.play().catch(console.error), { once: true });
+        el.addEventListener("canplay", () => {
+          if (
+            loadSeq !== audioLoadSeq ||
+            singleTrack.value?.id !== track.id ||
+            pausedResumeCastGuard.value != null
+          ) return;
+          el.play().catch(console.error);
+        }, { once: true });
       });
       // Once the current track is ready, start preloading the upcoming one in the background.
       preloadNextTrack();
@@ -725,6 +868,9 @@ watch(
   (s) => {
     const el = audioRef.value;
     if (!el) return;
+    // Cast polls describe a different playback context. They must not seek or
+    // autoplay an explicit local paused handoff, during or after its handshake.
+    if (pausedResumeCastGuard.value != null) return;
     if (s.status === "playing") {
       if (castStore.pendingCastResume) {
         // Cast confirmed playing after a seek or track change — sync position and resume local tracker
@@ -752,6 +898,7 @@ watch(
 function togglePlay() {
   const el = audioRef.value;
   if (!el) return;
+  cancelPendingPausedResume();
   // Use isPlaying (not el.paused) as the toggle source — on WKWebView, el.paused can be
   // false while producing no audio, which would send the wrong branch.
   if (!isPlaying.value) {
@@ -768,7 +915,10 @@ function togglePlay() {
 }
 
 function onAudioPlay() {
+  // Play events from either player surface are explicit user/external control.
+  cancelPendingPausedResume();
   isPlaying.value = true;
+  hasPlaybackActivity.value = true;
   // Cast commands are only sent from explicit user actions (togglePlay/seekTo), not audio events.
   // Audio elements fire play/pause for buffering, loading, and seeking — mirroring those
   // to the cast device causes intermittent pause/resume storms.
@@ -806,11 +956,20 @@ function onAudioPause() {
     clearTimeout(positionSaveTimer);
     positionSaveTimer = null;
   }
+  const positionSecs = (audioRef.value?.currentTime ?? 0) + flacSeekOffset.value;
+  playbackPositionSecs.value = positionSecs;
+  if (positionSecs > 0) hasPlaybackActivity.value = true;
   settingsStore.setSessionState(
     store.queueTrackIds,
     store.currentPlayingTrackId,
-    (audioRef.value?.currentTime ?? 0) + flacSeekOffset.value,
+    positionSecs,
   );
+}
+
+function onAudioError() {
+  isPlaying.value = false;
+  // Fail the explicit handoff rather than leaving its Resume action pending.
+  cancelPendingPausedResume();
 }
 
 function onAudioEnded() {
@@ -858,10 +1017,17 @@ function playPrevious() {
 }
 
 function onGlobalKeydown(e: KeyboardEvent) {
+  // A deeper handler (e.g. the command palette's dialog) already consumed
+  // this Enter — it must not also toggle playback behind it.
+  if (e.defaultPrevented) return;
   if (e.key !== "Enter" || !singleTrack.value) return;
-  const target = e.target as HTMLElement;
-  const tag = target.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable) return;
+  // Never act behind an overlay: the command palette, the key map, or any
+  // modal dialog owns Enter while it is open (covers focus having dropped to
+  // body, where the palette's own dialog handler never sees the event).
+  if (commandPaletteOpen.value || keyMapOpen.value || isDialogOpen()) return;
+  // Editable fields and focused controls keep their native Enter — a focused
+  // button activates on Enter, and hijacking it too would double-fire.
+  if (isControlTarget(e.target)) return;
   e.preventDefault();
   togglePlay();
 }
@@ -884,6 +1050,7 @@ onMounted(async () => {
 
   // When cast finishes the track naturally, advance the queue just like onAudioEnded
   unlistenCastTrackEnded = castStore.onTrackEnded(() => {
+    if (pausedResumeCastGuard.value != null) return;
     onAudioEnded();
   });
   if ("mediaSession" in navigator) {
@@ -902,6 +1069,8 @@ watch([volume, () => settingsStore.replayGainMode, () => settingsStore.replayGai
 });
 
 onUnmounted(() => {
+  audioLoadSeq++;
+  cancelPendingPausedResume();
   document.removeEventListener("keydown", onGlobalKeydown);
   window.removeEventListener("muorg:seek-to", onExternalSeek);
   window.removeEventListener("resize", recomputeMarquee);
@@ -958,7 +1127,7 @@ onUnmounted(() => {
       @timeupdate="onTimeUpdate"
       @loadedmetadata="onDurationChange"
       @durationchange="onDurationChange"
-      @error="isPlaying = false"
+      @error="onAudioError"
     />
 
     <!-- Left: now playing widget -->

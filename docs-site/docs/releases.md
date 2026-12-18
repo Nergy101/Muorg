@@ -1,15 +1,16 @@
 ---
 title: Release Notes
 sidebar_position: 8
-description: Docs are versioned per release — see [Versioned docs](/docs/development#docs-versioning) for when a new docs snapshot is cut.
+description: Notable changes per Muorg component and release.
 ---
 
 # Release Notes
 
 Muorg ships as tagged GitHub releases: `v*` for the server, web app and docs images, `desktop-v*` for the desktop app, and `android-v*` for Android. This page summarizes the notable changes per release, per component. Full details are on the [GitHub Releases page](https://github.com/Nergy101/Muorg/releases).
 
-## Server & web v5.x (latest: v5.4.3)
+## Server & web v5.x (latest: v5.5.0)
 
+- **v5.5.0** — quality-of-life release: reversible **Smart Transform** with dry-run previews, persistent manifests and rollback; guided **duplicate resolution** that merges metadata, ratings, history and playlists before archiving the duplicate; opt-in **scheduled library refreshes** with per-root intervals, detailed results and retry; opt-in cross-device **Continue Listening** with an explicit paused resume; and a **Ctrl/⌘+K command palette**, with `?` for shortcut help. Adds the corresponding server endpoints and regenerated API clients. Scheduled refresh and Continue Listening are default-off and require server v5.5.0 or newer.
 - **v5.4.3** — Wrapped reel: tapping a progress segment (or clicking the card / arrow keys) jumps to that screen and stops the auto-advance so the reel stands still; leaving the Wrapped routes re-arms it (patch for v5.4.2).
 - **v5.4.2** — Wrapped fixes: the server backfills the hour-of-day/weekday/heatmap/entity/discovery rollups from existing play history at startup, so those charts are no longer empty for pre-Wrapped listening; the web reel no longer stalls on pointer hover and its arrow/space keys no longer trigger the player shortcuts; daily/weekly charts get a month x-axis, the hour-of-day chart a 0–23 x-axis, and the overview gains a "Listening by month" chart (patch for v5.4.0).
 - **v5.4.1** — Settings gets a "See my Wrapped so far" entry that jumps straight to the current year's Wrapped (patch for v5.4.0).
@@ -19,8 +20,9 @@ Muorg ships as tagged GitHub releases: `v*` for the server, web app and docs ima
 - **v5.1.0** — **listening profiles**: optional per-profile play history and stats (NER-326), so everyone on a shared server keeps their listening stats separated; server-side stats/database updates and a regenerated OpenAPI spec.
 - **v5.0.x** — version alignment: server, web, desktop and Android all at 5.0.0 (the desktop redesign is below under [Desktop 5.0.x](#desktop-50x)).
 
-## Desktop 5.1.x – 5.4.x (latest: desktop-v5.4.3)
+## Desktop 5.1.x – 5.5.x (latest: desktop-v5.5.0)
 
+- **desktop-v5.5.0** — the five quality-of-life features on desktop: reversible Smart Transform, guided duplicate resolution, scheduled refresh controls, explicit paused Continue Listening, and the Ctrl/⌘+K command palette with `?` shortcut help. The bundled sidecar is **muorg-server 5.5.0**; cast polls and stale autoplay callbacks cannot override a paused handoff.
 - **desktop-v5.4.3** — Wrapped reel: selecting a progress segment (or clicking/arrow keys) goes to that screen and stops the auto-advance so the reel stands still; re-entering Wrapped re-arms it (patch for desktop-v5.4.2).
 - **desktop-v5.4.2** — Wrapped reel keeps auto-advancing between its screens on desktop (hover no longer pauses it, and arrow/space keys no longer also toggle playback); daily/weekly charts get a month x-axis, hour-of-day a 0–23 x-axis, and the overview a "Listening by month" chart; the bundled sidecar includes the server-side rollup backfill so hour/weekday charts cover older history (patch for desktop-v5.4.0).
 - **desktop-v5.4.1** — Settings top links get a "See my Wrapped so far" row (patch for desktop-v5.4.0).
@@ -34,15 +36,16 @@ Muorg ships as tagged GitHub releases: `v*` for the server, web app and docs ima
 - **desktop-v5.3.7 – 5.3.12** — Linux aarch64 build added to the release pipeline, currently-playing track highlighted on the Queue view, album-style track rows in search results, quick-create playlist from the sidebar "+", mic/camera/screen-share disabled on Linux (WebKitGTK).
 - Per-build details on the [GitHub Releases page](https://github.com/Nergy101/Muorg/releases?q=desktop).
 
-## Android 5.x (latest: android-v5.2.4)
+## Android 5.x (latest: android-v5.3.0)
 
+- **android-v5.3.0** — regenerated Kotlin models and Retrofit methods for the v5.5.0 API, including typed duplicate-field maps and safe `JsonElement` handling for free-form JSON. **No new Android UI in this release.**
 - **android-v5.2.4** — the Wrapped page is now a 3-page reel (overview / top fives / calendar) that auto-advances with an animated swipe; swiping or tapping a progress segment jumps there and pauses the auto-advance. Sections restyled into cards (patch for android-v5.2.3).
 - **android-v5.2.3** — fixes a crash when scrolling the Wrapped page to the daily/weekly charts (duplicate list keys) and moves the "Wrapped so far" Settings button to its own row (patch for android-v5.2.2).
 - **android-v5.2.2** — Wrapped charts: daily/weekly strips get a month x-axis, the overview a "Listening by month" chart; hour-of-day and weekday charts now fill in for older history thanks to the server-side rollup backfill in v5.4.2 (patch for android-v5.2.0).
 - **android-v5.2.1** — the Settings Wrapped button is now labelled "Wrapped so far" (patch for android-v5.2.0).
 - **android-v5.2.0** — year-end **Wrapped** screen (Settings → Wrapped): the combined year report from the server with this device's unsynced events merged in, or a local-only report when no server is reachable; plays and ratings are logged locally with a client event id and synced with server-side dedup.
-- **android-v5.1.x** — listening profiles support, pairing with the [server & web v5.x](#server--web-v5x-latest-v543) releases.
-- **android-v5.0.0 / v5.0.1** — version alignment with the 5.x line; pairs with the [server & web v5.x](#server--web-v5x-latest-v543) releases, including listening profiles.
+- **android-v5.1.x** — listening profiles support, pairing with the [server & web v5.x](#server--web-v5x-latest-v550) releases.
+- **android-v5.0.0 / v5.0.1** — version alignment with the 5.x line; pairs with the [server & web v5.x](#server--web-v5x-latest-v550) releases, including listening profiles.
 
 ## Desktop 5.0.x
 
@@ -322,4 +325,4 @@ See the [GitHub Releases page](https://github.com/Nergy101/Muorg/releases) for o
 
 ### Versioning policy
 
-Docs are versioned per release — see [Versioned docs](/docs/development#docs-versioning) for when a new docs snapshot is cut.
+Docs are **unversioned** and always describe the latest release. See [Versioned docs](/docs/development#docs-versioning); a frozen snapshot is only reintroduced deliberately for a breaking change that older versions still need documented.

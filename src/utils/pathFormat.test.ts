@@ -5,6 +5,7 @@ import {
   buildUpdateFromExtracted,
   extractBestFromPath,
   extractMetadataFromPath,
+  hasDotTemplateSegment,
 } from "./pathFormat";
 
 describe("extractMetadataFromPath", () => {
@@ -167,5 +168,25 @@ describe("buildTransformPath", () => {
 
   it("normalises backslashes in the input path", () => {
     expect(buildTransformPath("<Artist>", "<Artist>", "C:\\lib\\Band")).toBe("C:/lib/Band");
+  });
+
+  it("uses the same trim/filter normalization for origin counting and destination segments", () => {
+    expect(
+      buildTransformPath("<Artist>/   /<Album>", "<Artist>/<Album>", "/lib/Band/Record"),
+    ).toBe("/lib/Band/Record");
+    expect(
+      buildTransformPath("<Artist>/<Album>", "<Artist>/   /<Album>", "/lib/Band/Record"),
+    ).toBe("/lib/Band/Record");
+  });
+
+  it("rejects dot and dot-dot template segments, including substituted values", () => {
+    expect(hasDotTemplateSegment("<Artist>/ .. /<Album>")).toBe(true);
+    expect(hasDotTemplateSegment("<Artist>/./<Album>")).toBe(true);
+    expect(hasDotTemplateSegment("<Artist>\\..\\outside")).toBe(true);
+    expect(hasDotTemplateSegment("<Artist>/Album/<Album>")).toBe(false);
+    expect(buildTransformPath("<Artist>", "<Artist>/../outside", "/lib/Band")).toBeNull();
+    expect(buildTransformPath("<Artist>", "<Artist>/./outside", "/lib/Band")).toBeNull();
+    expect(buildTransformPath("<Artist>/<Album>", "<Album>", "/lib/Band/..")).toBeNull();
+    expect(buildTransformPath("<Artist>/<Album>", "<Album>\\song", "/lib/Band/..")).toBeNull();
   });
 });

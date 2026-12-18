@@ -1,4 +1,9 @@
 import { buildTransformPath } from "@shared/utils/pathFormat";
+import type {
+  SmartTransformDiffItem,
+  SmartTransformManifestStatus,
+  SmartTransformPlanItem,
+} from "@shared/api";
 import type { CatalogTrack } from "./types";
 
 /** One track whose path matches the origin pattern, with its rewritten path. */
@@ -36,8 +41,46 @@ export function computeTransformMatches(
 export function planSelectedRenames(
   matches: readonly TransformMatch[],
   selectedIds: ReadonlySet<number>,
-): { id: number; newPath: string }[] {
+): SmartTransformPlanItem[] {
   return matches
     .filter((m) => selectedIds.has(m.track.id))
     .map((m) => ({ id: m.track.id, newPath: m.newPath }));
+}
+
+/** Apply is authorized only for the exact, non-empty, all-ready server diff. */
+export function isSmartTransformPreviewReady(
+  items: readonly SmartTransformDiffItem[],
+  expectedCount: number,
+): boolean {
+  return (
+    items.length > 0 &&
+    items.length === expectedCount &&
+    items.every((item) => item.status === "ready")
+  );
+}
+
+export function canRollbackSmartTransform(status: SmartTransformManifestStatus): boolean {
+  return ["applied", "partial", "unconfirmed", "rollback-failed"].includes(status);
+}
+
+export function smartTransformStatusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    ready: "Ready",
+    noop: "No change",
+    "source-missing": "Source missing",
+    exists: "Destination exists",
+    duplicate: "Duplicate target",
+    "catalog-owned": "Catalog owned",
+    "outside-root": "Outside root",
+    error: "Storage error",
+    applied: "Applied",
+    unconfirmed: "Unconfirmed",
+    partial: "Partially applied",
+    failed: "Failed",
+    applying: "Applying",
+    "rolling-back": "Rolling back",
+    "rolled-back": "Rolled back",
+    "rollback-failed": "Rollback failed",
+  };
+  return labels[status] ?? status.replace(/-/g, " ");
 }

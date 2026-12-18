@@ -72,7 +72,10 @@
           <span>Install</span>
         </button>
       </div>
-      <div class="hidden lg:block"><KeyboardSettingsSection /></div>
+      <!-- Not lg-gated: the command palette row is the clickable fallback for
+           browsers that reserve mod+K, and on touch devices it is the only way
+           to reach the palette at all. -->
+      <KeyboardSettingsSection />
 
       </SettingsSection>
 
@@ -250,6 +253,7 @@
           <span :class="knobClass(settings.continuousPlayback)" />
         </button>
       </div>
+      <ContinueListeningSettingsSection />
       <div :class="ROW">
         <div class="min-w-0 flex-1">
           <p class="text-body-lg text-on-surface">Tap mini player</p>
@@ -526,6 +530,7 @@ title="Server"
           :value="settings.deviceName"
           autocomplete="off"
           spellcheck="false"
+          maxlength="128"
           aria-label="Device name"
           class="w-44 rounded-lg bg-surface px-3 py-1.5 text-right text-body-md text-on-surface outline-none focus:ring-2 focus:ring-primary"
           @change="settings.setDeviceName(($event.target as HTMLInputElement).value)"
@@ -662,6 +667,7 @@ import LabsSettingsSection from "../components/settings/LabsSettingsSection.vue"
 import ServerConfigSection from "../components/settings/ServerConfigSection.vue";
 import ExportSettingsSection from "../components/settings/ExportSettingsSection.vue";
 import PlaybackAudioSettingsSection from "../components/settings/PlaybackAudioSettingsSection.vue";
+import ContinueListeningSettingsSection from "../components/settings/ContinueListeningSettingsSection.vue";
 import KeyboardSettingsSection from "../components/settings/KeyboardSettingsSection.vue";
 import ProfilesSettingsSection from "../components/settings/ProfilesSettingsSection.vue";
 import { pwaUpdateAvailable, refreshApp } from "../composables/usePwaUpdate";

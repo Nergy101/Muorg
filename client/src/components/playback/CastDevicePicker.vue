@@ -6,6 +6,7 @@ import * as castApi from "../../api/cast";
 import { useCatalogStore } from "../../stores/catalog";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import { showToast } from "../../state/toast";
+import { cancelPendingPausedResume } from "../../state/playerControls";
 import type { CastDevice } from "../../stores/cast";
 
 const props = defineProps<{
@@ -64,6 +65,8 @@ async function selectDevice(device: CastDevice) {
     return;
   }
 
+  // Choosing a device is an explicit return to cast control after any handoff.
+  cancelPendingPausedResume();
   castStore.setConnectedDevice(device.id, device.name);
   try {
     const sessionId = await castApi.castPlay(track.id, device.address, device.port, track);

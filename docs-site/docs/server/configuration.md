@@ -51,7 +51,8 @@ A fully-commented example ships at [`server/muorg-server.example.toml`](https://
 | Key | Default | Description |
 | ----- | --------- | ------------- |
 | `content_paths` | `[]` | Directories to scan for music (recursive) |
-| `scan_on_startup` | `true` | Auto-scan on server start |
+| `scan_on_startup` | `true` | Scan active database roots on server start. New TOML roots are insert-if-new; removed roots are not resurrected. |
+| `rescan_interval_secs` | `0` (off) | Optional global seconds between scheduled rescans. A saved per-root interval overrides this value, including an explicit `0` that disables that root. |
 | `browse_roots` | `[]` | Directories `GET /api/admin/browse` may start from or descend into. Empty (default) falls back to each `content_paths` entry's parent directory plus the entry itself — never the server user's home directory unless listed here explicitly. |
 | `remote_scan_concurrency` | `8` | How many objects to read tags from in parallel during a remote (S3) scan |
 | `remotes` | `[]` | S3-compatible buckets indexed alongside `content_paths`. See below. |

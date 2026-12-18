@@ -121,11 +121,14 @@ function duplicateKeyParts(track: CatalogTrack): string[] {
  *
  * A track with no artist, album or title at all is skipped: those all collapse
  * to one key and would report every untagged file in the library as a duplicate
- * of every other, which is the "missing metadata" report's job instead.
+ * of every other, which is the "missing metadata" report's job instead. Archived
+ * and soft-deleted rows are excluded even when a stale client cache still has
+ * them; current servers also filter them from every catalog read.
  */
 export function duplicateGroups(tracks: readonly CatalogTrack[]): CatalogTrack[][] {
   const groups = new Map<string, CatalogTrack[]>();
   for (const track of tracks) {
+    if (isArchivedTrack(track)) continue;
     if (duplicateKeyParts(track).every((part) => part === "")) continue;
     const key = duplicateKey(track);
     const existing = groups.get(key);
@@ -143,14 +146,226 @@ export function duplicateTracks(tracks: readonly CatalogTrack[]): CatalogTrack[]
 }
 
 /**
- * How many files could be deleted without losing a recording — the number of
- * copies beyond the first in each group, not the number of tracks involved.
+ * How many redundant copies could be archived without losing a recording —
+ * the copies beyond the first in each group, not the number of tracks involved.
  *
  * Two copies of one song is one duplicate, not two; showing "2" next to a
  * report that lists two rows reads as "two things to fix" when there is one.
  */
 export function duplicateCount(tracks: readonly CatalogTrack[]): number {
   return duplicateGroups(tracks).reduce((total, group) => total + group.length - 1, 0);
+}
+
+// ── Guided duplicate resolution ───────────────────────────────────────────
+
+/** Metadata fields a user can choose between the keeper and the duplicate. */
+export const DUPLICATE_METADATA_FIELDS = [
+  "title",
+  "artist",
+  "album",
+  "album_artist",
+  "featuring",
+  "year",
+  "genre",
+  "track_number",
+  "disc_number",
+] as const;
+
+export type DuplicateMetadataField = (typeof DUPLICATE_METADATA_FIELDS)[number];
+export type DuplicateFieldChoice = "keeper" | "duplicate";
+export type DuplicateRatingChoice = "max" | "keeper" | "duplicate" | "clear";
+export type DuplicateFieldChoices = Partial<
+  Record<DuplicateMetadataField, DuplicateFieldChoice>
+>;
+
+export interface DuplicateFieldDiff {
+  field: DuplicateMetadataField;
+  keeperValue: string | number | null;
+  duplicateValue: string | number | null;
+}
+
+export interface DuplicateResolutionSuggestion {
+  fieldChoices: DuplicateFieldChoices;
+  ratingChoice: "max";
+}
+
+/**
+ * Lifecycle markers are optional here so older cached catalog objects remain
+ * valid inputs. Current servers omit hidden rows altogether; this guard also
+ * protects reports rendered from a stale cache during an archive operation.
+ */
+export function isArchivedTrack(track: CatalogTrack): boolean {
+  const state = track as CatalogTrack & {
+    archived_at?: number | null;
+    deleted_at?: number | null;
+  };
+  return state.archived_at != null || state.deleted_at != null;
+}
+
+/** Exact value differences shown in the side-by-side resolution dialog. */
+export function duplicateMetadataDiff(
+  keeper: CatalogTrack,
+  duplicate: CatalogTrack,
+): DuplicateFieldDiff[] {
+  return DUPLICATE_METADATA_FIELDS.flatMap((field) => {
+    const keeperValue = (keeper[field] ?? null) as string | number | null;
+    const duplicateValue = (duplicate[field] ?? null) as string | number | null;
+    return Object.is(keeperValue, duplicateValue)
+      ? []
+      : [{ field, keeperValue, duplicateValue }];
+  });
+}
+
+function isDuplicateValueMissing(
+  track: CatalogTrack,
+  field: DuplicateMetadataField,
+): boolean {
+  const value = track[field];
+  return value == null || (typeof value === "string" && value.trim() === "");
+}
+
+function metadataCompleteness(track: CatalogTrack): number {
+  return DUPLICATE_METADATA_FIELDS.filter(
+    (field) => !isDuplicateValueMissing(track, field),
+  ).length;
+}
+
+/**
+ * Suggest the copy with the most complete tags and the strongest listening
+ * history. Every comparison is deterministic; id is the final tie-breaker so
+ * two identical rows never make the dialog jump between renders.
+ */
+export function suggestDuplicateKeeper(
+  tracks: readonly CatalogTrack[],
+): CatalogTrack | null {
+  const candidates = tracks.filter((track) => !isArchivedTrack(track));
+  if (candidates.length === 0) return null;
+  return [...candidates].sort((a, b) => {
+    const comparisons = [
+      metadataCompleteness(b) - metadataCompleteness(a),
+      (b.play_count ?? 0) - (a.play_count ?? 0),
+      (b.rating ?? -1) - (a.rating ?? -1),
+      Number(b.has_cover) - Number(a.has_cover),
+      (b.last_played_at ?? -1) - (a.last_played_at ?? -1),
+      a.id - b.id,
+    ];
+    return comparisons.find((difference) => difference !== 0) ?? 0;
+  })[0];
+}
+
+/**
+ * Default each differing field to the keeper, except when that would discard
+ * a present value for an empty one. Conflicting non-empty values stay with the
+ * keeper; rating defaults to the non-destructive maximum on the server.
+ */
+export function suggestDuplicateResolution(
+  keeper: CatalogTrack,
+  duplicate: CatalogTrack,
+): DuplicateResolutionSuggestion {
+  const fieldChoices: DuplicateFieldChoices = {};
+  for (const { field } of duplicateMetadataDiff(keeper, duplicate)) {
+    fieldChoices[field] =
+      isDuplicateValueMissing(keeper, field) &&
+      !isDuplicateValueMissing(duplicate, field)
+        ? "duplicate"
+        : "keeper";
+  }
+  return { fieldChoices, ratingChoice: "max" };
+}
+
+export function remapDuplicateTrackId(trackId: number, keeperId: number, loserId: number): number;
+export function remapDuplicateTrackId(trackId: null, keeperId: number, loserId: number): null;
+export function remapDuplicateTrackId(
+  trackId: number | null,
+  keeperId: number,
+  loserId: number,
+): number | null;
+export function remapDuplicateTrackId(
+  trackId: number | null,
+  keeperId: number,
+  loserId: number,
+): number | null {
+  return trackId === loserId ? keeperId : trackId;
+}
+
+/** Map an archived id to its keeper and collapse entries that become equal. */
+export function remapDuplicateIds(
+  ids: readonly number[],
+  keeperId: number,
+  loserId: number,
+): number[] {
+  return [
+    ...new Set(
+      ids.map((id) => remapDuplicateTrackId(id, keeperId, loserId)),
+    ),
+  ];
+}
+
+export interface DuplicateQueueRemap {
+  ids: number[];
+  /** For every old queue index, the retained new queue index. */
+  indexMap: number[];
+  /** User/system boundary recomputed after duplicate entries collapse. */
+  split: number;
+}
+
+/**
+ * Remap an id queue without leaving archived ids or duplicate keeper entries.
+ * `indexMap` lets object-based players remap playback-order indices as well.
+ */
+export function remapDuplicateQueue(
+  ids: readonly number[],
+  split: number,
+  keeperId: number,
+  loserId: number,
+): DuplicateQueueRemap {
+  const remappedIds: number[] = [];
+  const indexMap: number[] = [];
+  const retainedIndices = new Map<number, number>();
+  let remappedSplit = 0;
+
+  ids.forEach((oldId, oldIndex) => {
+    const id = remapDuplicateTrackId(oldId, keeperId, loserId);
+    let newIndex = retainedIndices.get(id);
+    if (newIndex === undefined) {
+      newIndex = remappedIds.length;
+      retainedIndices.set(id, newIndex);
+      remappedIds.push(id);
+      if (oldIndex < split) remappedSplit += 1;
+    }
+    indexMap.push(newIndex);
+  });
+
+  return { ids: remappedIds, indexMap, split: remappedSplit };
+}
+
+export interface DuplicatePlaylistRemap {
+  trackIds: number[];
+  entryIds: number[] | null;
+}
+
+/** Remap parallel playlist id arrays, preserving the first retained entry. */
+export function remapDuplicatePlaylistEntries(
+  trackIds: readonly number[],
+  entryIds: readonly number[] | null,
+  keeperId: number,
+  loserId: number,
+): DuplicatePlaylistRemap {
+  const queue = remapDuplicateQueue(trackIds, 0, keeperId, loserId);
+  if (!entryIds || entryIds.length !== trackIds.length) {
+    return { trackIds: queue.ids, entryIds: null };
+  }
+
+  const firstOldIndices = new Map<number, number>();
+  queue.indexMap.forEach((newIndex, oldIndex) => {
+    if (!firstOldIndices.has(newIndex)) firstOldIndices.set(newIndex, oldIndex);
+  });
+  return {
+    trackIds: queue.ids,
+    entryIds: queue.ids.map(
+      (_, newIndex) => entryIds[firstOldIndices.get(newIndex)!],
+    ),
+  };
 }
 
 export function tracksMissingAlbumCover(tracks: readonly CatalogTrack[]): CatalogTrack[] {

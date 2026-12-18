@@ -97,6 +97,8 @@ While a track plays, the mini player bar sits at the bottom — tap it to expand
 
 The bottom bar has four tabs — **Home**, **Library**, **Playlists** and **Settings**. The queue and full player are reached from the mini player.
 
+**Continue Listening** is opt-in in Settings. When another device publishes a playback state, Home can offer it explicitly; **Resume** adopts the available queue and position **paused**, rather than starting playback automatically.
+
 **Chromecast**: the player offers a cast button that discovers Cast devices through the server's cast API (the server does the casting, so it works from any browser), with a "casting to X" badge on the mini player while a session is live.
 
 Hover or keyboard-focus any icon-only button to see what it does (with its keyboard shortcut where it has one); toggles also say whether they are on and what a click will do.
@@ -135,8 +137,8 @@ Hover or keyboard-focus any icon-only button to see what it does (with its keybo
 
 ![Web app statistics](/img/screenshots/web-app-stats.jpg)
 
-- **Reports** (missing metadata, duplicates, missing cover, recently played, most played). The fields that count as "missing" are configurable. From a report you can save the result as a playlist, apply "from path" to every track, or **auto-tag all** (MusicBrainz matches of 90 % confidence or better fill only empty fields; the rest are listed for review).
-- **Smart Transform** (Settings → Reports) bulk-renames files by rewriting a path pattern. It checks for collisions, never overwrites without an explicit choice, and asks for confirmation with the file count — renames cannot be undone.
+- **Reports** (missing metadata, duplicates, missing cover, recently played, most played). The fields that count as "missing" are configurable. From a report you can save the result as a playlist, apply "from path" to every track, or **auto-tag all** (MusicBrainz matches of 90 % confidence or better fill only empty fields; the rest are listed for review). Duplicate groups also have a guided **Resolve** action that merges the chosen metadata, ratings, history and playlists before archiving the duplicate without deleting its file.
+- **Smart Transform** (Settings → Reports) bulk-renames files by rewriting a path pattern. A dry-run preview shows every source, destination and status; apply refuses overwrites and root escapes, records a persistent manifest, and offers **rollback**. Moves whose outcome is uncertain remain explicitly **unconfirmed** rather than being reported as successful.
 - **Statistics** shows totals, metadata health, genre, year and rating distributions and top artists.
 
 ### Player and queue
@@ -150,7 +152,7 @@ Hover or keyboard-focus any icon-only button to see what it does (with its keybo
 
 ### Keyboard shortcuts
 
-Press `?` (or Ctrl/⌘+K) for the full list. Highlights: `Space`/`K` play-pause, `←`/`→` or `J`/`L` seek, `Ctrl+←`/`→` previous/next, `Shift+↑`/`↓` volume, `M` mute, `S` shuffle, `R` repeat, `F` full-screen player, `/` search, `G` then `H`/`L`/`P`/`Q`/`R`/`S` to jump between screens, `E` edit metadata, `Ctrl/⌘+A` select all. Browsers reserve Ctrl/⌘+T, +S and +1–9, so the desktop app's panel shortcuts are single keys here.
+Press **Ctrl/⌘+K** for the command palette or `?` for the full shortcut list. Highlights: `Space`/`K` play-pause, `←`/`→` or `J`/`L` seek, `Ctrl+←`/`→` previous/next, `Shift+↑`/`↓` volume, `M` mute, `S` shuffle, `R` repeat, `F` full-screen player, `/` search, `G` then `H`/`L`/`P`/`Q`/`R`/`S` to jump between screens, `E` edit metadata, `Ctrl/⌘+A` select all. Browsers reserve Ctrl/⌘+T, +S and +1–9, so the desktop app's panel shortcuts are single keys here.
 
 ### Settings
 
@@ -158,11 +160,11 @@ Version and update status, install-as-app prompt, playback behaviour (continuous
 
 ### Folders
 
-Settings → Library Folders lists every configured root with its track count, and lets you rescan one folder or all of them. **Add folder** opens a picker that browses the *server's* disk (not your device) via `GET /api/admin/browse`, confined to directories the operator allowed in `[library] browse_roots`; a typed-path field is there as a fallback when nothing is browsable. Removing a folder soft-deletes its tracks — a grace period runs before the catalog purges them — and leaves the files on disk untouched.
+Settings → Library Folders lists every configured root with its track count, and lets you rescan one folder or all of them. Each row also has an automatic-rescan interval (**Server default**, Off, 15m, 1h, 6h, or 24h), the latest added/updated/removed/failed result, failure paths, and **Retry** when the latest run failed. A saved per-root interval overrides the optional global `[library] rescan_interval_secs`; explicit Off wins, while **Server default** clears the saved row and inherits the global value (0/off by default). **Add folder** opens a picker that browses the *server's* disk (not your device) via `GET /api/admin/browse`, confined to directories the operator allowed in `[library] browse_roots`; a typed-path field is there as a fallback when nothing is browsable. Removing a folder soft-deletes its tracks — a grace period runs before the catalog purges them — and leaves the files on disk untouched. Manual Rescan cannot resurrect a removed root; only **Add folder** intentionally can.
 
 ### Maintenance
 
-Settings → Maintenance has one destructive action, **Purge removed tracks**: it permanently drops catalog rows for tracks whose folder was removed, bypassing the normal 30-day grace period. It asks for confirmation first and cannot be undone.
+Settings → Maintenance has one destructive action, **Purge soft-deleted tracks**: it permanently drops all ordinary soft-deleted catalog rows — including missing files, explicitly deleted tracks, and tracks from removed folders — bypassing the normal 30-day grace period. Archived duplicate resolutions are excluded. It asks for confirmation first and cannot be undone.
 
 ## PWA and offline behaviour
 

@@ -5,6 +5,7 @@ pub mod config;
 pub mod musicbrainz;
 pub mod ratelimit;
 pub mod routes;
+pub mod scans;
 pub mod state;
 pub mod storage;
 pub mod transcode;
@@ -86,6 +87,10 @@ pub fn build_router(state: Arc<AppState>, allowed_origins: &[String]) -> Router 
         .route("/api/tracks/recently-added", get(routes::library::get_recently_added))
         .route("/api/play-history/recent", get(routes::library::get_recent_play_history))
         .route("/api/play-history/top", get(routes::library::get_top_play_history))
+        .route("/api/playback/state",
+            put(routes::playback::put_state)
+                .get(routes::playback::get_state)
+                .delete(routes::playback::delete_state))
         .route("/api/search", get(routes::library::search_tracks))
         .route("/api/stats", get(routes::library::get_stats))
         .route("/api/profiles",
@@ -100,6 +105,8 @@ pub fn build_router(state: Arc<AppState>, allowed_origins: &[String]) -> Router 
         .route("/api/stats/clock", get(routes::stats::get_play_clock))
         .route("/api/stats/timeline", get(routes::stats::get_play_timeline))
         .route("/api/stats/wrapped", get(routes::stats::get_wrapped))
+        .route("/api/tracks/duplicates/resolve", post(routes::duplicates::resolve_duplicate))
+        .route("/api/tracks/{id}/unarchive", post(routes::duplicates::unarchive))
         .route("/api/tracks/{id}/cover", get(routes::tracks::get_cover))
         .route("/api/tracks/{id}/lyrics", get(routes::tracks::get_lyrics))
         .route("/api/tracks/{id}/metadata",
@@ -111,6 +118,11 @@ pub fn build_router(state: Arc<AppState>, allowed_origins: &[String]) -> Router 
         .route("/api/tracks/{id}", delete(routes::tracks::delete_track))
         .route("/api/tracks/{id}/rename", post(routes::tracks::rename_file))
         .route("/api/tracks/rename/check", post(routes::tracks::check_rename))
+        .route("/api/tracks/smart-transform/dry-run", post(routes::smart_transform::dry_run))
+        .route("/api/tracks/smart-transform/apply", post(routes::smart_transform::apply_batch))
+        .route("/api/tracks/smart-transform/manifests", get(routes::smart_transform::list_manifests))
+        .route("/api/tracks/smart-transform/manifests/{id}", get(routes::smart_transform::get_manifest))
+        .route("/api/tracks/smart-transform/manifests/{id}/rollback", post(routes::smart_transform::rollback_manifest))
         .route("/api/tracks/{id}/auto-tag-suggestions", post(routes::tracks::auto_tag_suggestions))
         .route("/api/tracks/{id}/stream-token", get(routes::stream::issue_token))
         .route("/api/tracks/metadata/batch", post(routes::tracks::batch_patch_metadata))
@@ -132,6 +144,12 @@ pub fn build_router(state: Arc<AppState>, allowed_origins: &[String]) -> Router 
         .route("/api/playlists/{id}/entries/{entry_id}",
             delete(routes::playlists::remove_entry))
         .route("/api/admin/rescan", post(routes::admin::rescan))
+        .route("/api/admin/scans", get(routes::admin::list_scans))
+        .route("/api/admin/scans/{id}/retry", post(routes::admin::retry_scan))
+        .route(
+            "/api/admin/scan-prefs",
+            put(routes::admin::set_scan_prefs).delete(routes::admin::delete_scan_prefs),
+        )
         .route("/api/admin/remove-folder", post(routes::admin::remove_folder))
         .route("/api/admin/clear-cache", post(routes::admin::clear_cache))
         .route("/api/admin/purge-deleted", post(routes::admin::purge_deleted))

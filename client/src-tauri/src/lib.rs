@@ -121,11 +121,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            commands::add_folder,
             commands::get_roots,
             commands::get_tracks,
-            commands::rescan,
-            commands::remove_folder,
             commands::clear_cache,
             commands::purge_deleted_tracks,
             commands::cover_cache_info,

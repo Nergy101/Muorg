@@ -1,10 +1,12 @@
 import { nextTick } from "vue";
+import { isControlTarget, isDialogOpen, isEditableTarget } from "@shared/utils/keyboardGuards";
 import { router } from "../router";
 import { usePlayerStore } from "../stores/player";
 import { useSelectionStore } from "../stores/selection";
 import { isEditorOpen, openMetadataEditor } from "./useMetadataEditor";
 import { searchFocusSignal } from "./useSearchFocus";
 import { closeKeyMap, keyMapOpen, toggleKeyMap } from "./useKeyMapModal";
+import { closeCommandPalette, commandPaletteOpen, toggleCommandPalette } from "./useCommandPalette";
 import { visibleIds } from "./useSelectableList";
 import { showToast } from "./useToast";
 
@@ -22,7 +24,9 @@ import { showToast } from "./useToast";
  *   F / Esc      open / leave the full-screen player
  *   /            search
  *   G then H L P Q R S   go to Home / Library / Playlists / Queue / Reports / Settings
- *   ? / Ctrl+K   key map
+ *   ?            key map
+ *   Ctrl+K       command palette (browsers may reserve the combo — Settings →
+ *                Muorg Info has a clickable row that opens the same palette)
  *   Ctrl+A       select all tracks in the visible list
  *   E            edit metadata of the selection, or of the playing track
  *
@@ -45,38 +49,6 @@ const GO_TO: Record<string, string> = {
   r: "reports",
   s: "settings",
 };
-
-/**
- * Typing contexts: keys must never hijack text entry. Real keydown targets are
- * the focused element (input, contenteditable child, …), so closest() covers
- * both the field and anything inside it. Non-element targets (document.body
- * when nothing is focused) are not editable.
- */
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
-  if (target.isContentEditable) return true;
-  return Boolean(target.closest("input, textarea, select, [contenteditable]"));
-}
-
-/**
- * Space-only guard: browsers activate a focused control (button, link, slider)
- * on Space, so hijacking it too would double-toggle playback. K, arrows and M
- * do not activate controls and stay live with a focused button — after clicking
- * the mini player's play button, K must still pause.
- */
-function isControlTarget(target: EventTarget | null): boolean {
-  if (isEditableTarget(target)) return true;
-  if (!(target instanceof HTMLElement)) return false;
-  const role = target.getAttribute("role");
-  if (role === "button" || role === "slider" || role === "menuitem" || role === "switch") return true;
-  return Boolean(target.closest("button, a[href], [role='button'], [role='slider']"));
-}
-
-/** A modal dialog is open: single-key shortcuts must not act on the page behind it. */
-function isDialogOpen(): boolean {
-  return document.querySelector("[role='dialog'][aria-modal='true']") !== null;
-}
 
 async function focusSearch(): Promise<void> {
   if (router.currentRoute.value.name !== "search") await router.push({ name: "search" });
@@ -107,16 +79,25 @@ export function useKeyboardShortcuts(): void {
       return;
     }
 
+    if (key === "Escape" && commandPaletteOpen.value) {
+      e.preventDefault();
+      closeCommandPalette();
+      return;
+    }
+
     // --- Modifier combos -------------------------------------------------
 
     if (mod && (key === "k" || key === "K")) {
       e.preventDefault();
-      toggleKeyMap();
+      // Opening is guarded inside openCommandPalette (never stacks over an
+      // unrelated modal; swaps the key map) so every path is covered; closing
+      // always works.
+      toggleCommandPalette();
       return;
     }
 
     if (mod && (key === "a" || key === "A")) {
-      if (isEditableTarget(e.target) || isDialogOpen()) return;
+      if (isEditableTarget(e.target) || isDialogOpen() || isEditorOpen.value) return;
       const ids = visibleIds();
       if (ids.length === 0) return;
       e.preventDefault();
@@ -125,9 +106,10 @@ export function useKeyboardShortcuts(): void {
     }
 
     // Ctrl+← / Ctrl+→: skip tracks. Repeat would skip a track per held key
-    // repeat, so ignore repeats here (same for the toggle keys below).
+    // repeat, so ignore repeats here (same for the toggle keys below). A modal
+    // dialog (or the metadata editor) owns the keyboard — no skipping behind it.
     if (e.ctrlKey && !e.metaKey && (key === "ArrowLeft" || key === "ArrowRight")) {
-      if (e.repeat || isEditableTarget(e.target)) return;
+      if (e.repeat || isEditableTarget(e.target) || isDialogOpen() || isEditorOpen.value) return;
       e.preventDefault();
       if (key === "ArrowLeft") player.skipPrevious();
       else player.skipNext();
@@ -141,9 +123,27 @@ export function useKeyboardShortcuts(): void {
 
     if (isEditableTarget(e.target)) return;
 
+    // A modal dialog owns the keyboard: no single-key shortcut acts on the
+    // page behind it. The key map is the one exception for ? (toggles shut).
+    // The metadata editor docks as a non-modal panel at lg (no aria-modal
+    // marker), so its open state counts explicitly.
+    const dialogOpen = isDialogOpen() || isEditorOpen.value;
+
     if (key === "?") {
+      // The palette owns the keyboard while it is open (its input is an
+      // editable target anyway; this covers focus having left the input).
+      if (commandPaletteOpen.value) return;
+      if (dialogOpen && !keyMapOpen.value) return;
       e.preventDefault();
       toggleKeyMap();
+      return;
+    }
+
+    if (dialogOpen) {
+      // Drop any half-armed g-sequence rather than completing it behind the
+      // dialog.
+      pendingGoTo = false;
+      clearTimeout(goToTimer);
       return;
     }
 
@@ -158,8 +158,6 @@ export function useKeyboardShortcuts(): void {
       }
       // Anything else cancels the sequence and is handled normally below.
     }
-
-    if (isDialogOpen()) return;
 
     if ((key === "g" || key === "G") && !e.shiftKey && !e.repeat) {
       pendingGoTo = true;

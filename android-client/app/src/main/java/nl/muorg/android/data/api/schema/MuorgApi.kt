@@ -104,13 +104,53 @@ interface MuorgApi {
     ): Response<OkResponse>
 
     /**
-     * Rescan one root, or every root when no body is sent.
+     * Rescan one root, or every DB root when no body is sent. All execution,
+     * locking, and history persistence is shared with scheduled and retry scans.
      *
      * `POST /api/admin/rescan`
      */
     @POST("api/admin/rescan")
     suspend fun rescan(
         @Body body: RescanBody?,
+    ): Response<RescanResult>
+
+    /**
+     * Set a root's explicit automatic-rescan interval. A saved zero overrides the
+     * global default; roots with no row inherit `[library] rescan_interval_secs`.
+     *
+     * `PUT /api/admin/scan-prefs`
+     */
+    @PUT("api/admin/scan-prefs")
+    suspend fun setScanPrefs(
+        @Body body: ScanPrefsBody,
+    ): Response<RootScanPref>
+
+    /**
+     * Clear an explicit preference so the root inherits the server default.
+     *
+     * `DELETE /api/admin/scan-prefs`
+     */
+    @HTTP(method = "DELETE", path = "api/admin/scan-prefs", hasBody = true)
+    suspend fun deleteScanPrefs(
+        @Body body: DeleteScanPrefsBody,
+    ): Response<OkResponse>
+
+    /**
+     * Return recent persistent scan runs and the per-root scheduling prefs.
+     *
+     * `GET /api/admin/scans`
+     */
+    @GET("api/admin/scans")
+    suspend fun listScans(): Response<ScanHistoryResponse>
+
+    /**
+     * Retry the root associated with a previous run as a new persistent run.
+     *
+     * `POST /api/admin/scans/{id}/retry`
+     */
+    @POST("api/admin/scans/{id}/retry")
+    suspend fun retryScan(
+        @Path("id") id: Long,
     ): Response<RescanResult>
 
     /**
@@ -250,6 +290,38 @@ interface MuorgApi {
         @Query("days") days: Long? = null,
         @Query("profiles") profiles: String? = null,
     ): Response<List<CatalogTrack>>
+
+    /**
+     * Fetch the latest state for a profile, or `null` when none is resumable.
+     *
+     * `GET /api/playback/state`
+     */
+    @GET("api/playback/state")
+    suspend fun getPlaybackState(
+        @Query("profile_id") profileId: Long? = null,
+    ): Response<PlaybackState?>
+
+    /**
+     * Publish the latest playback state for a profile. The server stamps and
+     * monotonically orders writes; device clocks are never trusted.
+     *
+     * `PUT /api/playback/state`
+     */
+    @PUT("api/playback/state")
+    suspend fun putPlaybackState(
+        @Body body: PlaybackStateInput,
+    ): Response<PlaybackState>
+
+    /**
+     * Clear state only if the current row is owned by the calling device. A late
+     * opt-out from device A therefore cannot erase device B's newer state.
+     *
+     * `DELETE /api/playback/state`
+     */
+    @HTTP(method = "DELETE", path = "api/playback/state", hasBody = true)
+    suspend fun deletePlaybackState(
+        @Body body: DeletePlaybackStateBody,
+    ): Response<OkResponse>
 
     /**
      * All playlists, in user-defined order.
@@ -584,6 +656,30 @@ interface MuorgApi {
     suspend fun getTracksCount(): Response<CountResponse>
 
     /**
+     * Resolve one genuine normalized artist+album+title duplicate pair.
+     *
+     * Chosen tags are written to the keeper first, reusing the existing local and
+     * remote metadata writer. The complete catalog merge then runs in one DB
+     * transaction and archives the loser by setting both `archived_at` and
+     * `deleted_at`; the file stays at its current path and is hidden from normal
+     * library reads. GC and purge-deleted explicitly exclude archived rows.
+     *
+     * Partial-failure contract: a file-write error aborts before the merge; apart
+     * from an optional backup record created by the existing writer, no track,
+     * history or playlist changes are made. If post-write hashing or the subsequent
+     * transaction fails or detects a concurrent edit, the merge rolls back
+     * completely—no archive, delete, counter/history/playlist move—but the keeper's
+     * file may already contain the chosen tags. A later scan can reconcile those
+     * tags. No file is moved or deleted in either case.
+     *
+     * `POST /api/tracks/duplicates/resolve`
+     */
+    @POST("api/tracks/duplicates/resolve")
+    suspend fun resolveDuplicate(
+        @Body body: DuplicateResolveBody,
+    ): Response<DuplicateResolveResponse>
+
+    /**
      * Apply a metadata patch to many tracks in one call.
      *
      * `POST /api/tracks/metadata/batch`
@@ -611,6 +707,60 @@ interface MuorgApi {
     suspend fun checkRename(
         @Body body: RenameCheckBody,
     ): Response<RenameCheckResponse>
+
+    /**
+     * Apply a fully ready batch and persist its rename manifest. Any dry-run
+     * problem refuses the whole request before the first file move. Finalization
+     * is attempted on ordinary error exits; lazy reconciliation covers crashes.
+     *
+     * `POST /api/tracks/smart-transform/apply`
+     */
+    @POST("api/tracks/smart-transform/apply")
+    suspend fun smartTransformApply(
+        @Body body: SmartTransformRequest,
+    ): Response<SmartTransformManifestDetail>
+
+    /**
+     * Inspect a batch without changing files or catalog state.
+     *
+     * `POST /api/tracks/smart-transform/dry-run`
+     */
+    @POST("api/tracks/smart-transform/dry-run")
+    suspend fun smartTransformDryRun(
+        @Body body: SmartTransformRequest,
+    ): Response<SmartTransformDryRunResponse>
+
+    /**
+     * Reconcile interrupted work, then list the 100 most recent manifests.
+     *
+     * `GET /api/tracks/smart-transform/manifests`
+     */
+    @GET("api/tracks/smart-transform/manifests")
+    suspend fun smartTransformListManifests(): Response<List<SmartTransformManifestSummary>>
+
+    /**
+     * Reconcile interrupted work, then get one manifest and all of its entries.
+     *
+     * `GET /api/tracks/smart-transform/manifests/{id}`
+     */
+    @GET("api/tracks/smart-transform/manifests/{id}")
+    suspend fun smartTransformGetManifest(
+        @Path("id") id: Long,
+    ): Response<SmartTransformManifestDetail>
+
+    /**
+     * Reverse the Ready subset of applied entries and explicitly retry unresolved
+     * ones when storage confirms the source. Ordinary refusals become
+     * rollback-failed; divergent catalog/storage evidence stays unconfirmed with
+     * its original error. Neither kind blocks healthy entries. Completed/concurrent
+     * rollbacks are refused; interrupted work is reconciled before evaluation.
+     *
+     * `POST /api/tracks/smart-transform/manifests/{id}/rollback`
+     */
+    @POST("api/tracks/smart-transform/manifests/{id}/rollback")
+    suspend fun smartTransformRollback(
+        @Path("id") id: Long,
+    ): Response<SmartTransformManifestDetail>
 
     /**
      * Delete a track's file from storage (local disk or its remote bucket) and
@@ -740,6 +890,18 @@ interface MuorgApi {
     suspend fun issueToken(
         @Path("id") id: Long,
     ): Response<TokenResponse>
+
+    /**
+     * Make an archived duplicate visible again without moving its file. History
+     * merged into the keeper stays there; play counters are rebuilt from any raw
+     * rows still pointing at this row.
+     *
+     * `POST /api/tracks/{id}/unarchive`
+     */
+    @POST("api/tracks/{id}/unarchive")
+    suspend fun unarchiveTrack(
+        @Path("id") id: Long,
+    ): Response<CatalogTrack>
 
     /**
      * Proxies audio bytes from an upstream URL — the online server's tokenized

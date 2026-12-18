@@ -340,6 +340,7 @@
  * `MetadataUpdate` from form state and asks the store to save it.
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { isEditableTarget } from "@shared/utils/keyboardGuards";
 import MageIcon from "../MageIcon.vue";
 import ConfirmDialog from "../ConfirmDialog.vue";
 import AutoTagPanel from "../AutoTagPanel.vue";
@@ -347,6 +348,7 @@ import StarRating from "./StarRating.vue";
 import GenreCombobox from "./GenreCombobox.vue";
 import WikipediaCoverModal from "./WikipediaCoverModal.vue";
 import { closeMetadataEditor, editorIds, isEditorOpen } from "../../composables/useMetadataEditor";
+import { commandPaletteOpen } from "../../composables/useCommandPalette";
 import {
   applyExtractedToForm,
   buildFieldUpdate,
@@ -941,6 +943,13 @@ async function applyToWholeAlbum(): Promise<void> {
 // --- keyboard (Esc discards, Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z redo) ------
 
 function onKeydown(e: KeyboardEvent): void {
+  // A deeper handler (e.g. the command palette's dialog) already consumed
+  // this event — it must not also discard the editor behind it.
+  if (e.defaultPrevented) return;
+  // The command palette owns the keyboard while it is open: no undo/discard
+  // behind it, and no hijacking of its input's native text undo (palette
+  // Ctrl+Z is not preventDefaulted, so defaultPrevented alone misses it).
+  if (commandPaletteOpen.value) return;
   if (!isEditorOpen.value) return;
   if (zoomOpen.value) {
     if (e.key === "Escape") {
@@ -952,11 +961,14 @@ function onKeydown(e: KeyboardEvent): void {
   if (showWikipediaModal.value || confirmState.value != null || deleteConfirmOpen.value) return;
   const meta = e.metaKey || e.ctrlKey;
   if (meta && e.key.toLowerCase() === "z" && !e.shiftKey) {
+    // Native text undo inside the editor's own fields must keep working.
+    if (isEditableTarget(e.target)) return;
     e.preventDefault();
     void undoLast();
     return;
   }
   if (meta && e.key.toLowerCase() === "z" && e.shiftKey) {
+    if (isEditableTarget(e.target)) return;
     e.preventDefault();
     void redoLast();
     return;

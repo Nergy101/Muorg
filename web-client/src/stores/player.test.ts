@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { nextTick } from "vue";
 import type { CatalogTrack } from "../types";
+import type { PlaybackState } from "@shared/api";
 
 /**
  * The player store, with the API and toast modules stubbed.
@@ -92,6 +93,7 @@ HTMLMediaElement.prototype.load = vi.fn();
 
 const { usePlayerStore } = await import("./player");
 const { useSettingsStore } = await import("./settings");
+const { useLibraryStore } = await import("./library");
 
 function track(p: Partial<CatalogTrack> & { id: number }): CatalogTrack {
   return {
@@ -199,5 +201,59 @@ describe("play counting (Q20)", () => {
     await nextTick();
 
     expect(recordPlay).not.toHaveBeenCalled();
+  });
+});
+
+describe("Continue Listening paused adoption", () => {
+  function remote(p: Partial<PlaybackState> = {}): PlaybackState {
+    return {
+      profile_id: 1,
+      device_id: "remote-device",
+      device_name: "Living room",
+      track_id: 2,
+      position_secs: 42.5,
+      queue_ids: [1, 999, 2, 3],
+      queue_index: 2,
+      updated_at: Date.now(),
+      ...p,
+    };
+  }
+
+  it("filters unknown queue ids, restores index/current/position and stays paused", async () => {
+    const library = useLibraryStore();
+    library.tracks = [track({ id: 1 }), track({ id: 2 }), track({ id: 3 })];
+    const player = usePlayerStore();
+
+    expect(player.adoptPlaybackState(remote())).toBe(true);
+    await nextTick();
+    expect(player.queue.map((t) => t.id)).toEqual([1, 2, 3]);
+    expect(player.currentTrack?.id).toBe(2);
+    expect(player.playOrderPos).toBe(1);
+    expect(player.positionSecs).toBe(42.5);
+    expect(player.isPlaying).toBe(false);
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+
+    // Only the explicit user play action resolves a stream and applies offset.
+    player.playPause();
+    await Promise.resolve();
+    await Promise.resolve();
+    await nextTick();
+    expect(issueStreamTokenInfo).toHaveBeenCalledWith(2);
+    expect(player.audioEl?.src).toContain("start=42.5");
+    expect(player.isPlaying).toBe(true);
+  });
+
+  it("rejects an unknown current track without replacing the local queue", async () => {
+    const library = useLibraryStore();
+    const local = track({ id: 1 });
+    library.tracks = [local];
+    const player = usePlayerStore();
+    await player.playTrack(local, [local]);
+    await nextTick();
+    const calls = vi.mocked(HTMLMediaElement.prototype.play).mock.calls.length;
+
+    expect(player.adoptPlaybackState(remote({ track_id: 999, queue_ids: [999], queue_index: 0 }))).toBe(false);
+    expect(player.currentTrack?.id).toBe(1);
+    expect(vi.mocked(HTMLMediaElement.prototype.play).mock.calls.length).toBe(calls);
   });
 });

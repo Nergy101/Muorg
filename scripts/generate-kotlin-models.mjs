@@ -105,10 +105,13 @@ function kotlinType(node, required) {
     case "array":
       return `List<${kotlinType(node.items ?? {}, true)}>` + nul;
     case "object":
-      // Free-form maps (rare here) stay untyped rather than inventing a class.
-      return "Map<String, Any?>" + nul;
+      if (node.additionalProperties && typeof node.additionalProperties === "object") {
+        return `Map<String, ${kotlinType(node.additionalProperties, true)}>` + nul;
+      }
+      // JsonElement represents arbitrary JSON without requiring a contextual serializer.
+      return "Map<String, kotlinx.serialization.json.JsonElement>" + nul;
     case undefined:
-      return "Any?";
+      return "kotlinx.serialization.json.JsonElement?";
     default:
       throw new Error(`unsupported schema type: ${type}`);
   }

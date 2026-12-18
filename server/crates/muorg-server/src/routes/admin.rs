@@ -1,8 +1,9 @@
 use axum::{
-    extract::{Query, State},
+    extract::{Path as AxumPath, Query, State},
     response::IntoResponse,
     Json,
 };
+use muorg_core::catalog::{RootScanPref, ScanFailure, ScanRun, ScanSummary};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,14 +14,67 @@ use crate::state::AppState;
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct RescanBody {
     pub root_path: Option<String>,
+    /// Legacy requests default to true for add-folder compatibility. Manual
+    /// Rescan controls send false so they can never resurrect a removed root.
+    pub save_root: Option<bool>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
 pub struct RescanResult {
+    /// Legacy rows-written alias: added + updated. It remains present for older
+    /// desktop/web/Android callers; new clients should use the detailed counts.
     pub tracks_added: u64,
+    pub added: u64,
+    pub updated: u64,
+    pub removed: u64,
+    pub failed: u64,
+    pub failures: Vec<ScanFailure>,
 }
 
-/// Rescan one root, or every root when no body is sent.
+impl From<ScanSummary> for RescanResult {
+    fn from(summary: ScanSummary) -> Self {
+        Self {
+            tracks_added: summary.added + summary.updated,
+            added: summary.added,
+            updated: summary.updated,
+            removed: summary.removed,
+            failed: summary.failed,
+            failures: summary.failures,
+        }
+    }
+}
+
+fn scan_route_error(error: String) -> ApiError {
+    if error.contains("library root") {
+        ApiError::conflict(error)
+    } else {
+        ApiError::from(error)
+    }
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct ScanHistoryResponse {
+    /// Recent runs, newest first, including running rows and failure details.
+    pub runs: Vec<ScanRun>,
+    pub root_prefs: Vec<RootScanPref>,
+    /// The TOML default inherited by roots without an explicit preference.
+    pub global_interval_secs: u64,
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+pub struct ScanPrefsBody {
+    pub root_path: String,
+    /// Zero explicitly disables this root, even when the global default is on.
+    pub interval_secs: u64,
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+pub struct DeleteScanPrefsBody {
+    pub root_path: String,
+}
+
+/// Rescan one root, or every DB root when no body is sent. All execution,
+/// locking, and history persistence is shared with scheduled and retry scans.
 #[utoipa::path(
     post,
     path = "/api/admin/rescan",
@@ -28,45 +82,190 @@ pub struct RescanResult {
     request_body = Option<RescanBody>,
     responses(
         (status = 200, description = "Scan finished", body = RescanResult),
+        (status = 400, description = "Malformed JSON body or content type", body = ErrorResponse),
+        (status = 409, description = "save_root=false and the root is not active", body = ErrorResponse),
         (status = 401, description = "Missing or invalid API key", body = ErrorResponse),
     ),
     security(("BearerAuth" = [])),
 )]
 pub async fn rescan(
     State(state): State<Arc<AppState>>,
-    body: Option<Json<RescanBody>>,
+    request: axum::extract::Request,
 ) -> Result<Json<RescanResult>, ApiError> {
-    let root_path = body.and_then(|b| b.0.root_path);
-
-    // Each DB section is scoped: a `MutexGuard` is `!Send` and cannot be held
-    // across the remote scanner's `.await`s.
-    let roots = match root_path {
+    let (parts, body) = request.into_parts();
+    let bytes = axum::body::to_bytes(body, 64 * 1024)
+        .await
+        .map_err(|error| ApiError::bad_request(format!("invalid rescan body: {error}")))?;
+    let (root_path, save_root) = if bytes.is_empty() {
+        // Only an actually empty body means rescan-all. In particular, an
+        // extractor rejection must never be converted into this default.
+        (None, false)
+    } else {
+        let content_type = parts
+            .headers
+            .get(axum::http::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("");
+        let media_type = content_type
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        if media_type != "application/json" && !media_type.ends_with("+json") {
+            return Err(ApiError::bad_request(
+                "rescan body must use application/json content type",
+            ));
+        }
+        let parsed: RescanBody = serde_json::from_slice(&bytes)
+            .map_err(|error| ApiError::bad_request(format!("invalid rescan JSON: {error}")))?;
+        // True is the compatibility default for older add-folder clients;
+        // current manual Rescan controls explicitly send false.
+        (parsed.root_path, parsed.save_root.unwrap_or(true))
+    };
+    let summary = match root_path {
         Some(path) => {
-            // Upsert root (adds if new, resurrects if soft-deleted) then rescan.
-            let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
-            muorg_core::catalog::save_roots(&conn, std::slice::from_ref(&path))?;
-            vec![path]
+            if path.trim().is_empty() {
+                return Err(ApiError::bad_request("root_path must not be empty"));
+            }
+            // Only an explicit add-folder/legacy request may upsert/resurrect.
+            if save_root {
+                crate::scans::scan_root_and_save(&state, &path, "manual")
+                    .await
+                    .map_err(scan_route_error)?
+            } else {
+                crate::scans::scan_root(&state, &path, "manual")
+                    .await
+                    .map_err(scan_route_error)?
+            }
         }
         None => {
-            let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
-            muorg_core::catalog::load_roots(&conn)?
+            let roots = {
+                let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
+                muorg_core::catalog::load_roots(&conn)?
+            };
+            crate::scans::scan_roots(&state, &roots, "manual", false)
+                .await
+                .map_err(scan_route_error)?
         }
     };
+    Ok(Json(RescanResult::from(summary)))
+}
 
-    let mut tracks_added = 0u64;
-    for root in roots {
-        if let Some(remote) = state.remotes.resolve_root(&root) {
-            tracks_added +=
-                crate::storage::scan::scan_remote_root(&state, &remote, state.remote_scan_concurrency)
-                    .await?
-                    .0;
-        } else {
-            let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
-            tracks_added += muorg_core::catalog::rescan_root(&conn, &root)?;
-        }
+/// Return recent persistent scan runs and the per-root scheduling prefs.
+#[utoipa::path(
+    get,
+    path = "/api/admin/scans",
+    tag = "Admin",
+    responses(
+        (status = 200, description = "Recent scan runs and root preferences", body = ScanHistoryResponse),
+        (status = 401, description = "Missing or invalid API key", body = ErrorResponse),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn list_scans(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<ScanHistoryResponse>, ApiError> {
+    let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
+    Ok(Json(ScanHistoryResponse {
+        runs: muorg_core::catalog::list_scan_runs(&conn, 50)?,
+        root_prefs: muorg_core::catalog::list_root_scan_prefs(&conn)?,
+        global_interval_secs: state.config.library.rescan_interval_secs,
+    }))
+}
+
+/// Retry the root associated with a previous run as a new persistent run.
+#[utoipa::path(
+    post,
+    path = "/api/admin/scans/{id}/retry",
+    tag = "Admin",
+    params(("id" = i64, Path, description = "Previous scan run id")),
+    responses(
+        (status = 200, description = "Retry finished", body = RescanResult),
+        (status = 404, description = "Scan run not found", body = ErrorResponse),
+        (status = 409, description = "The run's root is no longer active", body = ErrorResponse),
+        (status = 401, description = "Missing or invalid API key", body = ErrorResponse),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn retry_scan(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<i64>,
+) -> Result<Json<RescanResult>, ApiError> {
+    let root_path = {
+        let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
+        muorg_core::catalog::get_scan_run(&conn, id)?
+            .ok_or_else(|| ApiError::not_found("scan run not found"))?
+            .root_path
+    };
+    let summary = crate::scans::scan_root(&state, &root_path, "retry")
+        .await
+        .map_err(scan_route_error)?;
+    Ok(Json(RescanResult::from(summary)))
+}
+
+/// Set a root's explicit automatic-rescan interval. A saved zero overrides the
+/// global default; roots with no row inherit `[library] rescan_interval_secs`.
+#[utoipa::path(
+    put,
+    path = "/api/admin/scan-prefs",
+    tag = "Admin",
+    request_body = ScanPrefsBody,
+    responses(
+        (status = 200, description = "Root scan preference saved", body = RootScanPref),
+        (status = 400, description = "Invalid root or interval", body = ErrorResponse),
+        (status = 401, description = "Missing or invalid API key", body = ErrorResponse),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn set_scan_prefs(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<ScanPrefsBody>,
+) -> Result<Json<RootScanPref>, ApiError> {
+    if body.root_path.trim().is_empty() {
+        return Err(ApiError::bad_request("root_path must not be empty"));
     }
+    if body.interval_secs > i64::MAX as u64 {
+        return Err(ApiError::bad_request("interval_secs is too large"));
+    }
+    let _move_guard = state.rename_lock.lock().await;
+    let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
+    muorg_core::catalog::require_active_root(&conn, &body.root_path)
+        .map_err(ApiError::bad_request)?;
+    let pref = muorg_core::catalog::set_root_scan_pref(
+        &conn,
+        &body.root_path,
+        body.interval_secs,
+    )?;
+    Ok(Json(pref))
+}
 
-    Ok(Json(RescanResult { tracks_added }))
+/// Clear an explicit preference so the root inherits the server default.
+#[utoipa::path(
+    delete,
+    path = "/api/admin/scan-prefs",
+    tag = "Admin",
+    request_body = DeleteScanPrefsBody,
+    responses(
+        (status = 200, description = "Root scan preference cleared", body = OkResponse),
+        (status = 400, description = "Root is not an existing active library root", body = ErrorResponse),
+        (status = 401, description = "Missing or invalid API key", body = ErrorResponse),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn delete_scan_prefs(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<DeleteScanPrefsBody>,
+) -> Result<Json<OkResponse>, ApiError> {
+    if body.root_path.trim().is_empty() {
+        return Err(ApiError::bad_request("root_path must not be empty"));
+    }
+    let _move_guard = state.rename_lock.lock().await;
+    let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
+    muorg_core::catalog::require_active_root(&conn, &body.root_path)
+        .map_err(ApiError::bad_request)?;
+    muorg_core::catalog::clear_root_scan_pref(&conn, &body.root_path)?;
+    Ok(Json(OkResponse::new()))
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -90,6 +289,10 @@ pub async fn remove_folder(
     State(state): State<Arc<AppState>>,
     Json(body): Json<RemoveFolderBody>,
 ) -> Result<Json<OkResponse>, ApiError> {
+    // Serialize with the complete scan critical section so a retry/scheduled
+    // scan cannot validate a root immediately before Remove Folder and then
+    // resurrect its rows afterwards.
+    let _move_guard = state.rename_lock.lock().await;
     let conn = state.catalog.db.lock().map_err(|e| e.to_string())?;
     muorg_core::catalog::remove_root(&conn, &body.root_path)?;
     Ok(Json(OkResponse::new()))
@@ -230,6 +433,7 @@ pub async fn get_config(
                 let mut e = vec![
                     entry("content_paths", list(&c.library.content_paths)),
                     entry("scan_on_startup", c.library.scan_on_startup),
+                    entry("rescan_interval_secs", c.library.rescan_interval_secs),
                     entry("remote_scan_concurrency", c.library.remote_scan_concurrency),
                     entry("browse_roots", list(&c.library.browse_roots)),
                 ];

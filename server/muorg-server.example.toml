@@ -23,8 +23,15 @@ shutdown_timeout_secs = 30
 content_paths = [
     "/music",
 ]
-# Rescan all content_paths on startup (true) or only when triggered via API (false).
+# Scan active DB roots on startup (true), including roots added through the UI,
+# or only scan when triggered via API/scheduler (false). New TOML roots are
+# insert-if-new; roots the user removed are never resurrected by startup.
 scan_on_startup = true
+
+# Optional global seconds between scheduled rescans; 0 (the default) is off.
+# A saved per-root interval overrides this value, including explicit 0 (off).
+# A root with no saved preference inherits this global default.
+# rescan_interval_secs = 3600
 
 # Directories GET /api/admin/browse (the web/desktop "Add folder" picker) may
 # start from or descend into. Default (commented out / empty): falls back to

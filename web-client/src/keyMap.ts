@@ -1,8 +1,8 @@
 /**
  * Single source for the web client's keyboard shortcut reference. The Key Map
- * modal and Settings → Keyboard both render from this list, and the handlers in
- * `composables/useKeyboardShortcuts.ts` implement exactly these entries — keep
- * them in step.
+ * modal renders this list (Settings → Muorg Info links to it and to the
+ * command palette), and the handlers in `composables/useKeyboardShortcuts.ts`
+ * implement exactly these entries — keep them in step.
  *
  * Browsers reserve Ctrl/⌘+T, +S, +W, +N and Ctrl/⌘+1…9, so the desktop app's
  * panel-switching shortcuts are replaced by single keys and `g`-sequences here.
@@ -44,7 +44,8 @@ export const WEB_KEY_MAP: readonly WebKeyMapGroup[] = [
       { keys: "Q", description: "Open the queue screen (press again to close)" },
       { keys: "G then R", description: "Go to Reports" },
       { keys: "G then S", description: "Go to Settings" },
-      { keys: "? or Ctrl/⌘ + K", description: "Show this key map" },
+      { keys: "Ctrl/⌘ + K", description: "Open the command palette (or click its row in Settings → Muorg Info)" },
+      { keys: "?", description: "Show this key map" },
     ],
   },
   {

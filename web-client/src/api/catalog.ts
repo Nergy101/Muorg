@@ -17,9 +17,25 @@ import type {
   TopArtistStat,
   TopTrackStat,
 } from "../types";
-import type { MetadataUpdate, Profile, StreamTokenInfo, TracksPage, TrackLyrics, TrackMetadata } from "@shared/api";
+import type {
+  DuplicateResolveRequest,
+  DuplicateResolveResponse,
+  MetadataUpdate,
+  Profile,
+  StreamTokenInfo,
+  TracksPage,
+  TrackLyrics,
+  TrackMetadata,
+} from "@shared/api";
 
-export type { TracksPage, TrackLyrics, MetadataUpdate, TrackMetadata };
+export type {
+  TracksPage,
+  TrackLyrics,
+  MetadataUpdate,
+  TrackMetadata,
+  DuplicateResolveRequest,
+  DuplicateResolveResponse,
+};
 
 /** One page of tracks plus the total count (from `X-Total-Count`). */
 export function getTracks(offset = 0, limit?: number): Promise<TracksPage> {
@@ -179,6 +195,18 @@ export async function patchMetadata(
   backupBeforeWrite: boolean,
 ): Promise<void> {
   await api.patchMetadata(trackId, update, backupBeforeWrite);
+}
+
+/** Merge a duplicate pair; the loser is archived with its file left in place. */
+export function resolveDuplicate(
+  request: DuplicateResolveRequest,
+): Promise<DuplicateResolveResponse> {
+  return api.resolveDuplicate(request);
+}
+
+/** Restore an archived track to the live library without moving its file. */
+export function unarchiveTrack(trackId: number) {
+  return api.unarchiveTrack(trackId);
 }
 
 /**

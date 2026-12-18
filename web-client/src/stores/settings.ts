@@ -15,6 +15,7 @@ import type {
   ThemeMode,
 } from "../types";
 import type { ReplayGainMode } from "../audio/replayGain";
+import { clampDeviceName, ensureDeviceId } from "@shared/utils/continueListening";
 
 const MAX_SEARCH_HISTORY = 10;
 const MAX_RECENT_SEARCH_RESULTS = 20;
@@ -139,7 +140,15 @@ export const useSettingsStore = defineStore("settings", () => {
   const autoCacheMaxBytes = ref(loadPref("muorg-web-auto-cache-max-bytes", 2 * 1024 * 1024 * 1024));
   /** Per-device name recorded with plays on the server (Q19). Required: an
    *  emptied field falls back to the generated default. */
-  const deviceName = ref(loadPref("muorg-web-device-name", "") || defaultDeviceName());
+  const deviceName = ref(
+    clampDeviceName(loadPref("muorg-web-device-name", "") || defaultDeviceName()) || defaultDeviceName(),
+  );
+  /** Opt-in cross-device Continue Listening. Off means no playback-state API calls. */
+  const continueListeningEnabled = ref(loadPref("muorg-web-continue-listening", false));
+  /** Stable per-browser-installation id; generated even while the feature is off. */
+  const continueListeningDeviceId = ref(
+    ensureDeviceId(localStorage, "muorg-web-continue-listening-device-id"),
+  );
 
   // --- Labs (experimental on-device AI) ------------------------------------
   // Master switch for the Labs section; the individual models only take
@@ -381,8 +390,13 @@ export const useSettingsStore = defineStore("settings", () => {
   }
 
   function setDeviceName(v: string): void {
-    deviceName.value = v.trim() || defaultDeviceName();
+    deviceName.value = clampDeviceName(v) || defaultDeviceName();
     savePref("muorg-web-device-name", deviceName.value);
+  }
+
+  function setContinueListeningEnabled(v: boolean): void {
+    continueListeningEnabled.value = v;
+    savePref("muorg-web-continue-listening", v);
   }
 
   /** Master Labs switch — turning it off also disables every model under it,
@@ -497,6 +511,8 @@ export const useSettingsStore = defineStore("settings", () => {
     autoCacheEnabled,
     autoCacheMaxBytes,
     deviceName,
+    continueListeningEnabled,
+    continueListeningDeviceId,
     labsAiEnabled,
     labsNeedleEnabled,
     labsWhistleEnabled,
@@ -529,6 +545,7 @@ export const useSettingsStore = defineStore("settings", () => {
     setAutoCacheEnabled,
     setAutoCacheMaxBytes,
     setDeviceName,
+    setContinueListeningEnabled,
     addSearch,
     addArtistSearch,
     addAlbumSearch,

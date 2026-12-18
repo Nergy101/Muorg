@@ -16,13 +16,24 @@ import { useCatalogStore } from "../../../stores/catalog";
 import { usePlaylistStore } from "../../../stores/playlists";
 import { useSettingsStore } from "../../../stores/settings";
 import { useProfilesStore } from "../../../stores/profiles";
+import { useScansStore } from "../../../stores/scans";
+import { useContinueListeningStore } from "../../../stores/continueListening";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
+import {
+  SCAN_INTERVAL_OPTIONS,
+  SCAN_INHERIT_VALUE,
+  scanIntervalLabel,
+  scanResultLabel,
+} from "@shared/utils/scanPresentation";
 import { open } from "@tauri-apps/plugin-dialog";
 
 const store = useCatalogStore();
 const playlistStore = usePlaylistStore();
 const settingsStore = useSettingsStore();
 const profilesStore = useProfilesStore();
+const scans = useScansStore();
+const continueListening = useContinueListeningStore();
+const continueListeningSaving = ref(false);
 const { roots, tracks, loading, loadingMore, totalTracks } = storeToRefs(store);
 /** True while catalog pages are still streaming in (per-folder counts are still climbing). */
 const catalogIncomplete = computed(() => loading.value || loadingMore.value);
@@ -35,6 +46,15 @@ const connOnlineApiKey = ref(getOnlineApiKey());
 const connOnlineApiKeyVisible = ref(false);
 const connStatus = ref<"idle" | "saving" | "ok" | "error">("idle");
 const connError = ref("");
+
+async function toggleContinueListening() {
+  continueListeningSaving.value = true;
+  try {
+    await continueListening.setEnabled(!settingsStore.continueListeningEnabled);
+  } finally {
+    continueListeningSaving.value = false;
+  }
+}
 
 async function applyAndReload() {
   connStatus.value = "saving";
@@ -66,6 +86,7 @@ async function applyAndReload() {
   await playlistStore.loadPlaylists();
   if (playlistStore.error) { connStatus.value = "error"; connError.value = playlistStore.error; return; }
   await loadLibStats();
+  await scans.load();
 
   // NER-326: profiles are server-specific. After connecting to a server with
   // more than one profile, ask which one to listen as (remembered per server).
@@ -111,10 +132,11 @@ async function refreshFromServer() {
   await playlistStore.loadPlaylists();
   if (playlistStore.error) { refreshStatus.value = "error"; refreshError.value = playlistStore.error; return; }
   await loadLibStats();
+  await scans.load();
   refreshStatus.value = "ok";
 }
 
-// ── Folders list (local: editable; online: read-only, from the server config) ──
+// ── Folders list (local add/remove; scheduling and history on both backends) ──
 function pathNorm(p: string): string {
   return p.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
 }
@@ -153,6 +175,7 @@ async function handleAddFolder() {
     if (paths.length === 1) await store.addFolder(paths[0]);
     else await store.addFolders(paths);
     await playlistStore.loadPlaylists();
+    await scans.load();
   } catch { /* error shown in store */ }
 }
 
@@ -160,7 +183,30 @@ async function handleRescan(rootPath: string) {
   try {
     await store.rescan(rootPath);
     await playlistStore.loadPlaylists();
+    await scans.load();
   } catch { /* error shown in store */ }
+}
+
+async function handleInterval(rootPath: string, event: Event) {
+  const value = Number((event.target as HTMLSelectElement).value);
+  if (!Number.isFinite(value) || (value < 0 && value !== SCAN_INHERIT_VALUE)) return;
+  try {
+    if (value === SCAN_INHERIT_VALUE) {
+      await scans.clearInterval(rootPath);
+    } else {
+      await scans.setInterval(rootPath, value);
+    }
+  } catch { /* error shown in the scan store */ }
+}
+
+async function handleRetry(rootPath: string) {
+  try {
+    const result = await scans.retry(rootPath);
+    if (result) {
+      await store.loadTracks();
+      await playlistStore.loadPlaylists();
+    }
+  } catch { /* error shown in the scan store */ }
 }
 
 async function handleRemoveFolder(rootPath: string) {
@@ -168,6 +214,7 @@ async function handleRemoveFolder(rootPath: string) {
   try {
     await store.removeFolder(rootPath);
     await playlistStore.loadPlaylists();
+    await scans.load();
   } catch { /* error shown in store */ }
 }
 
@@ -191,6 +238,7 @@ function fmtDuration(secs: number): string {
 onMounted(async () => {
   await store.loadRoots();
   await loadLibStats();
+  await scans.load();
 });
 </script>
 
@@ -256,11 +304,41 @@ onMounted(async () => {
                     <FeatherIcon :name="connOnlineApiKeyVisible ? 'eye-off' : 'eye'" class="h-3.5 w-3.5" />
                   </button>
                 </div>
-                <p class="mt-1 text-[11px] text-on-surface-variant">Folders are managed on the server and shown read-only below</p>
+                <p class="mt-1 text-[11px] text-on-surface-variant">Folders are managed on the server; scan intervals and history are shown below</p>
               </div>
             </div>
 
-            <!-- Folders: editable in local mode, read-only (server config.toml) online -->
+            <!-- Continue Listening is a live-online-only opt-in. -->
+            <div v-if="!isLocal" class="settings-section space-y-2">
+              <div class="flex items-center justify-between gap-3">
+                <div class="min-w-0 flex-1">
+                  <p class="text-xs font-medium text-on-surface">Continue Listening on other devices</p>
+                  <p class="mt-0.5 text-[11px] leading-relaxed text-on-surface-variant">
+                    Share your current track and queue while online. Nothing plays without an explicit Resume.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label="Continue Listening on other devices"
+                  :aria-checked="settingsStore.continueListeningEnabled"
+                  :disabled="continueListeningSaving || !continueListening.online"
+                  class="flex h-6 w-11 shrink-0 items-center rounded-full px-0.5 transition-colors disabled:opacity-50"
+                  :class="settingsStore.continueListeningEnabled ? 'bg-primary' : 'bg-surface-variant'"
+                  @click="toggleContinueListening"
+                >
+                  <span
+                    class="block h-5 w-5 rounded-full bg-white transition-transform"
+                    :class="settingsStore.continueListeningEnabled ? 'translate-x-5' : 'translate-x-0'"
+                  />
+                </button>
+              </div>
+              <p v-if="!continueListening.online" class="text-[11px] text-on-surface-variant">
+                Save a server URL and API key before opting in. Local mode always keeps this feature inert.
+              </p>
+            </div>
+
+            <!-- Folders: local add/remove; scheduling and history on both backends -->
             <div class="settings-section space-y-2">
               <div class="flex items-center justify-between gap-2">
                 <p class="flex items-center gap-2 text-xs font-semibold text-on-surface-variant">
@@ -278,34 +356,25 @@ onMounted(async () => {
                   Add folder
                 </button>
               </div>
-              <p v-if="!isLocal" class="text-[11px] text-on-surface-variant leading-relaxed">
-                Read-only in online mode — folders are configured in the server's config.toml.
+              <p class="text-[11px] leading-relaxed text-on-surface-variant">
+                Automatic rescan default: {{ scanIntervalLabel(scans.globalIntervalSecs) }}.
+                Server default inherits it; a saved choice overrides it, and Off is an explicit opt-out.
               </p>
-              <ul v-if="roots.length" class="space-y-1">
+              <p v-if="scans.error" class="text-[11px] text-red-400">{{ scans.error }}</p>
+              <ul v-if="roots.length" class="space-y-2">
                 <li
                   v-for="root in sortedRoots"
                   :key="root"
-                  class="flex items-center gap-1 rounded border border-outline bg-surface-container/50 px-2 py-1.5"
+                  class="space-y-2 rounded border border-outline bg-surface-container/50 px-2 py-2"
                 >
-                  <span class="min-w-0 flex-1 truncate font-mono text-[11px] text-on-surface" :title="root">
-                    {{ root }}
-                  </span>
-                  <span class="shrink-0 text-[11px] tabular-nums text-on-surface-variant">
-                    <template v-if="catalogIncomplete">{{ (trackCountByRoot[root] ?? 0).toLocaleString() }} / {{ totalTracks.toLocaleString() }}</template>
-                    <template v-else>{{ (trackCountByRoot[root] ?? 0).toLocaleString() }} tracks</template>
-                  </span>
-                  <template v-if="isLocal">
-                    <button
-                      type="button"
-                      class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-on-surface-variant hover:bg-surface-variant hover:text-on-surface"
-                      :class="{ 'opacity-50': store.isRootHidden(root) }"
-                      :aria-label="store.isRootHidden(root) ? 'Show folder in table' : 'Hide folder from table'"
-                      :title="store.isRootHidden(root) ? 'Show in table' : 'Hide from table'"
-                      @click="store.toggleRootVisibility(root)"
-                    >
-                      <FeatherIcon v-if="!store.isRootHidden(root)" name="eye" class="h-3.5 w-3.5" />
-                      <FeatherIcon v-else name="eye-off" class="h-3.5 w-3.5" />
-                    </button>
+                  <div class="flex items-center gap-1">
+                    <span class="min-w-0 flex-1 truncate font-mono text-[11px] text-on-surface" :title="root">
+                      {{ root }}
+                    </span>
+                    <span class="shrink-0 text-[11px] tabular-nums text-on-surface-variant">
+                      <template v-if="catalogIncomplete">{{ (trackCountByRoot[root] ?? 0).toLocaleString() }} / {{ totalTracks.toLocaleString() }}</template>
+                      <template v-else>{{ (trackCountByRoot[root] ?? 0).toLocaleString() }} tracks</template>
+                    </span>
                     <button
                       type="button"
                       class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-on-surface-variant hover:bg-surface-variant hover:text-on-surface"
@@ -315,16 +384,70 @@ onMounted(async () => {
                     >
                       <FeatherIcon name="refresh-cw" class="h-3.5 w-3.5" />
                     </button>
+                    <template v-if="isLocal">
+                      <button
+                        type="button"
+                        class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-on-surface-variant hover:bg-surface-variant hover:text-on-surface"
+                        :class="{ 'opacity-50': store.isRootHidden(root) }"
+                        :aria-label="store.isRootHidden(root) ? 'Show folder in table' : 'Hide folder from table'"
+                        :title="store.isRootHidden(root) ? 'Show in table' : 'Hide from table'"
+                        @click="store.toggleRootVisibility(root)"
+                      >
+                        <FeatherIcon v-if="!store.isRootHidden(root)" name="eye" class="h-3.5 w-3.5" />
+                        <FeatherIcon v-else name="eye-off" class="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-on-surface-variant hover:bg-red-600 hover:text-white"
+                        aria-label="Remove from library"
+                        title="Remove from library"
+                        @click="handleRemoveFolder(root)"
+                      >
+                        <FeatherIcon name="x" class="h-3.5 w-3.5" />
+                      </button>
+                    </template>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-2 text-[11px] text-on-surface-variant">
+                    <label class="flex items-center gap-1.5">
+                      <span>Auto rescan</span>
+                      <select
+                        :value="scans.hasExplicitPref(root) ? scans.intervalFor(root) : SCAN_INHERIT_VALUE"
+                        :aria-label="`Automatic rescan interval for ${root}`"
+                        :disabled="scans.savingPrefRoot === root"
+                        class="rounded border border-outline bg-surface px-1.5 py-1 text-[11px] text-on-surface disabled:opacity-50"
+                        @change="handleInterval(root, $event)"
+                      >
+                        <option v-for="option in SCAN_INTERVAL_OPTIONS" :key="option.value" :value="option.value">
+                          {{ option.label }}
+                        </option>
+                      </select>
+                    </label>
+                    <span v-if="scans.savingPrefRoot === root">Saving…</span>
                     <button
+                      v-if="scans.canRetry(root)"
                       type="button"
-                      class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-on-surface-variant hover:bg-red-600 hover:text-white"
-                      aria-label="Remove from library"
-                      title="Remove from library"
-                      @click="handleRemoveFolder(root)"
+                      class="rounded border border-red-400 px-2 py-1 text-red-400 disabled:opacity-50"
+                      :disabled="scans.retryingRun !== null"
+                      @click="handleRetry(root)"
                     >
-                      <FeatherIcon name="x" class="h-3.5 w-3.5" />
+                      {{ scans.retryingRun === scans.latestRun(root)?.id ? "Retrying…" : "Retry" }}
                     </button>
-                  </template>
+                  </div>
+                  <p class="text-[11px] text-on-surface-variant">
+                    Last result: {{ scanResultLabel(scans.latestRun(root)) }}
+                  </p>
+                  <p v-if="scans.latestRun(root)?.error" class="break-words text-[11px] text-red-400">
+                    {{ scans.latestRun(root)?.error }}
+                  </p>
+                  <div
+                    v-if="scans.latestRun(root)?.failures.length"
+                    class="max-h-28 space-y-1 overflow-y-auto rounded bg-red-400/10 p-2 text-[11px] text-red-400"
+                  >
+                    <p v-for="(failure, index) in scans.latestRun(root)?.failures" :key="index" class="break-all">
+                      <span class="font-medium">{{ failure.path }}</span>: {{ failure.error }}
+                    </p>
+                  </div>
                 </li>
               </ul>
               <p v-else class="text-[11px] text-on-surface-variant">
@@ -376,6 +499,7 @@ onMounted(async () => {
                   type="text"
                   autocomplete="off"
                   spellcheck="false"
+                  maxlength="128"
                   aria-label="Device name"
                   placeholder="Muorg on macOS"
                   class="w-full rounded border border-outline bg-surface px-3 py-1.5 text-xs text-on-surface placeholder-on-surface-variant focus:border-outline focus:outline-none"

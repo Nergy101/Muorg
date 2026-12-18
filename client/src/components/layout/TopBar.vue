@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted } from "vue";
 import { storeToRefs } from "pinia";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
 import { useCatalogStore } from "../../stores/catalog";
 import { useSettingsStore } from "../../stores/settings";
 import { back, forward, canBack, canForward, navigate, currentView, type ViewName } from "../../state/navigation";
+import { openCommandPalette, toggleCommandPalette } from "../../state/commandPalette";
 import { isLinux, modKeyCombo } from "../../utils/platform";
 import { useDictation } from "@shared/composables/useDictation";
 import { useAssistantStore } from "../../stores/assistant";
@@ -33,8 +34,6 @@ const dictation = useDictation(
   { toast: showToast, warn: (m) => showToast(m, 6000) },
 );
 
-const searchRef = ref<HTMLInputElement | null>(null);
-
 function onSearchInput(e: Event) {
   const q = (e.target as HTMLInputElement).value;
   store.setSearchQuery(q);
@@ -42,10 +41,15 @@ function onSearchInput(e: Event) {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  // mod+K opens the command palette (it used to focus this search field; the
+  // palette's music search covers that and more). The palette button below is
+  // the clickable fallback for environments where the combo is reserved.
+  // Respect events a deeper handler already consumed, and ignore key repeat
+  // (holding the combo must not flicker the palette open/closed).
+  if (e.defaultPrevented || e.repeat) return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
-    searchRef.value?.focus();
-    searchRef.value?.select();
+    toggleCommandPalette();
   }
 }
 
@@ -89,10 +93,9 @@ function toggleTheme() {
     <div class="topbar-search-wrap">
       <FeatherIcon name="search" class="topbar-search-icon h-4 w-4" />
       <input
-        ref="searchRef"
         class="topbar-search"
         type="text"
-        :placeholder="`Search tracks, albums, artists…  (${modKeyCombo('K')})`"
+        placeholder="Search tracks, albums, artists…"
         :value="searchQuery"
         @input="onSearchInput"
         @keydown.enter="settings.addSearch(searchQuery)"
@@ -130,6 +133,18 @@ function toggleTheme() {
         <FeatherIcon name="robot-happy" class="h-4 w-4" />
       </button>
     </div>
+
+    <!-- Command palette: clickable fallback for the mod+K combo (reserved by
+         some environments); the title shows the shortcut. -->
+    <button
+      type="button"
+      class="topbar-pill-btn"
+      :title="`Command palette (${modKeyCombo('K')})`"
+      aria-label="Command palette"
+      @click="openCommandPalette"
+    >
+      <FeatherIcon name="command" class="h-4 w-4" />
+    </button>
 
     <!-- Display 3-switch: Albums / List / Artists (left of the theme switcher).
          Only on the Library pages. -->

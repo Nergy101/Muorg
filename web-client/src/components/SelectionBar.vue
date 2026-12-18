@@ -134,6 +134,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
+import { isDialogOpen, isEditableTarget } from "@shared/utils/keyboardGuards";
 import MageIcon from "./MageIcon.vue";
 import StarIcon from "./StarIcon.vue";
 import { DEFAULT_PLAYLIST_ICON } from "@shared/playlistIcons";
@@ -143,7 +144,7 @@ import { useSelectionStore } from "../stores/selection";
 import { useLibraryStore } from "../stores/library";
 import { usePlayerStore } from "../stores/player";
 import { usePlaylistStore } from "../stores/playlists";
-import { openMetadataEditor } from "../composables/useMetadataEditor";
+import { isEditorOpen, openMetadataEditor } from "../composables/useMetadataEditor";
 import { showToast, showWarning } from "../composables/useToast";
 import { visibleIds } from "../composables/useSelectableList";
 import type { CatalogTrack, Playlist } from "../types";
@@ -170,6 +171,9 @@ function onSelectAll(): void {
 // Escape backs out of whatever popup is open before it clears the whole
 // selection — a plain Escape with nothing else open clears it.
 function onKeydown(e: KeyboardEvent): void {
+  // A deeper handler (e.g. the command palette's dialog) already consumed
+  // this Escape — it must not also clear the selection behind it.
+  if (e.defaultPrevented) return;
   if (e.key !== "Escape" || !selection.hasSelection) return;
   if (ratingMenuOpen.value) {
     ratingMenuOpen.value = false;
@@ -187,6 +191,9 @@ function onKeydown(e: KeyboardEvent): void {
     deleteConfirmOpen.value = false;
     return;
   }
+  // Never clear the selection from behind a modal dialog, the metadata editor
+  // (which handles its own Escape), or while typing.
+  if (isEditableTarget(e.target) || isDialogOpen() || isEditorOpen.value) return;
   selection.clear();
 }
 onMounted(() => window.addEventListener("keydown", onKeydown));

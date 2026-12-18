@@ -5,6 +5,7 @@ import { getBackendMode, setBackendMode as writeBackendMode } from "../api/clien
 import type { SearchHistoryEntry } from "../types";
 import { isLinux } from "../utils/platform";
 import { getXmasMode, setXmasMode as applyXmasMode, type XmasMode } from "../xmas";
+import { clampDeviceName, ensureDeviceId, type KeyValueStorage } from "@shared/utils/continueListening";
 
 export type ThemeId = "dark" | "light" | "doom" | "orkish" | "auto";
 
@@ -45,6 +46,36 @@ export type MissingMetadataField =
   | "has_cover";
 
 const SETTINGS_FILENAME = "settings.yml";
+const CONTINUE_LISTENING_DEVICE_ID_KEY = "muorg-desktop-continue-listening-device-id";
+
+// YAML is authoritative when it contains an id. This cache also keeps a first-
+// run id stable if the settings file is absent or temporarily unwritable.
+let volatileDeviceId: string | null = null;
+const volatileDeviceIdStorage: KeyValueStorage = {
+  getItem: () => volatileDeviceId,
+  setItem: (_key, value) => { volatileDeviceId = value; },
+};
+
+function deviceIdStorage(): KeyValueStorage {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
+  } catch {
+    // Storage can be denied in hardened WebViews.
+  }
+  return volatileDeviceIdStorage;
+}
+
+function ensureDesktopDeviceId(candidate?: string): string {
+  const storage = deviceIdStorage();
+  if (candidate !== undefined) {
+    try {
+      storage.setItem(CONTINUE_LISTENING_DEVICE_ID_KEY, candidate);
+    } catch {
+      // ensureDeviceId below still returns a usable id for this session.
+    }
+  }
+  return ensureDeviceId(storage, CONTINUE_LISTENING_DEVICE_ID_KEY);
+}
 
 /** Default example path for Smart Suggestions path-format preview (reset button). */
 export const DEFAULT_PATH_FORMAT_EXAMPLE_PATH =
@@ -293,6 +324,10 @@ function defaultDeviceName(): string {
   return `Muorg on ${os}`;
 }
 
+function coerceDeviceName(value: unknown): string {
+  return clampDeviceName(coerceString(value, "")) || defaultDeviceName();
+}
+
 export const useSettingsStore = defineStore("settings", {
   state: () => ({
     theme: "auto" as ThemeId,
@@ -373,6 +408,10 @@ export const useSettingsStore = defineStore("settings", {
     pinnedPlaylistIdsByType: { local: [] as number[], online: [] as number[] },
     /** Q19: the name this device reports with every play it records. */
     deviceName: defaultDeviceName(),
+    /** Opt-in cross-device Continue Listening; local mode always remains inert. */
+    continueListeningEnabled: false,
+    /** Stable per-installation UUID, mirrored in YAML and the local id cache. */
+    continueListeningDeviceId: ensureDesktopDeviceId(),
     replayGainMode: "off" as ReplayGainMode,
     replayGainPreampDb: 0,
     replayGainPreventClipping: true,
@@ -478,7 +517,15 @@ export const useSettingsStore = defineStore("settings", {
           // Legacy flat key: it only ever held the local-mode pin set.
           this.pinnedPlaylistIdsByType.local = coerceNumberArray(data.pinnedPlaylistIds);
         }
-        if ("deviceName" in data) this.deviceName = coerceString(data.deviceName, "").trim() || defaultDeviceName();
+        if ("deviceName" in data) this.deviceName = coerceDeviceName(data.deviceName);
+        if ("continueListeningEnabled" in data) {
+          this.continueListeningEnabled = coerceBool(data.continueListeningEnabled, false);
+        }
+        if ("continueListeningDeviceId" in data) {
+          this.continueListeningDeviceId = ensureDesktopDeviceId(
+            coerceString(data.continueListeningDeviceId, "").trim(),
+          );
+        }
         if ("replayGainMode" in data) this.replayGainMode = coerceReplayGainMode(data.replayGainMode);
         if ("replayGainPreampDb" in data) this.replayGainPreampDb = coercePreampDb(data.replayGainPreampDb);
         if ("replayGainPreventClipping" in data) this.replayGainPreventClipping = coerceBool(data.replayGainPreventClipping, true);
@@ -548,6 +595,8 @@ export const useSettingsStore = defineStore("settings", {
           // Legacy key kept so older app versions still see the local-mode pins.
           pinnedPlaylistIds: this.pinnedPlaylistIdsByType.local,
           deviceName: this.deviceName,
+          continueListeningEnabled: this.continueListeningEnabled,
+          continueListeningDeviceId: this.continueListeningDeviceId,
           replayGainMode: this.replayGainMode,
           replayGainPreampDb: this.replayGainPreampDb,
           replayGainPreventClipping: this.replayGainPreventClipping,
@@ -865,7 +914,11 @@ export const useSettingsStore = defineStore("settings", {
     },
     /** Q19: device name reported with recorded plays; never falls back to empty. */
     setDeviceName(value: string) {
-      this.deviceName = value.trim() || defaultDeviceName();
+      this.deviceName = coerceDeviceName(value);
+      this.saveToFile();
+    },
+    setContinueListeningEnabled(value: boolean) {
+      this.continueListeningEnabled = value;
       this.saveToFile();
     },
     setReplayGainMode(value: ReplayGainMode) {

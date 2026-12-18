@@ -4,6 +4,7 @@ import { createApp } from "vue";
 import { createPinia } from "pinia";
 import App from "./App.vue";
 import { useSettingsStore } from "./stores/settings";
+import { useContinueListeningStore } from "./stores/continueListening";
 import { getBackendMode, setOnlineApiKey, setUnauthorizedHandler } from "./api/client";
 import { initWrappedSync } from "./stores/wrappedLog";
 import { isLinux } from "./utils/platform";
@@ -22,13 +23,21 @@ const pinia = createPinia();
 const app = createApp(App);
 app.use(pinia);
 
-// A 401 on any API call means the server-side key changed: drop the stored
-// online key and open the connection settings so the user can log in again.
-// Local mode needs no key, so there is nothing to clear there.
+// A 401 on any API call means the server-side key changed: make one bounded,
+// device-owned Continue Listening cleanup attempt, then drop the online key and
+// open connection settings. Local mode needs no key and stays inert.
+let unauthorizedCleanupInProgress = false;
 setUnauthorizedHandler(() => {
-  if (getBackendMode() !== "online") return;
-  setOnlineApiKey("");
-  useSettingsStore().openSettings("connection");
+  if (getBackendMode() !== "online" || unauthorizedCleanupInProgress) return;
+  unauthorizedCleanupInProgress = true;
+  const settings = useSettingsStore();
+  void useContinueListeningStore().clearOwnState()
+    .catch(() => undefined)
+    .finally(() => {
+      setOnlineApiKey("");
+      settings.openSettings("connection");
+      unauthorizedCleanupInProgress = false;
+    });
 });
 
 (async () => {
