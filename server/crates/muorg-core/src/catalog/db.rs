@@ -1700,14 +1700,11 @@ pub fn set_track_rating_event(
     ).map_err(|e| e.to_string())?;
     // Keep the timestamped history (Wrapped: ratings given over time). A
     // cleared rating is recorded with a NULL value so the timeline knows.
-    if let Some(track_id) = conn
-        .query_row(
-            "SELECT id FROM tracks WHERE path = ?1",
-            [path],
-            |r| r.get::<_, i64>(0),
-        )
-        .ok()
-    {
+    if let Ok(track_id) = conn.query_row(
+        "SELECT id FROM tracks WHERE path = ?1",
+        [path],
+        |r| r.get::<_, i64>(0),
+    ) {
         let now = now_secs()?;
         conn.execute(
             "INSERT INTO rating_history (track_id, rating, rated_at, client_event_id) VALUES (?1, ?2, ?3, ?4)
@@ -1804,7 +1801,15 @@ pub fn record_play_event(
     let now = now_secs()?;
     // (id, catalog duration, artist, album, genre, year) of the track, if it
     // exists. The extra columns feed the Wrapped entity rollups.
-    let track: Option<(i64, Option<i64>, Option<String>, Option<String>, Option<String>, Option<i64>)> = conn
+    type TrackRow = (
+        i64,
+        Option<i64>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<i64>,
+    );
+    let track: Option<TrackRow> = conn
         .query_row(
             "SELECT id, duration_secs, artist, album, genre, year FROM tracks WHERE path = ?1 AND deleted_at IS NULL",
             [path],
