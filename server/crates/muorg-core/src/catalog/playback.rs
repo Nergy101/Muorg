@@ -90,6 +90,7 @@ impl From<serde_json::Error> for PlaybackStateError {
 }
 
 type PlaybackResult<T> = Result<T, PlaybackStateError>;
+type ValidatedPlayback = (String, String, Option<i64>, Vec<i64>, i64, f64);
 
 /// Create the Continue Listening table. Called by `Catalog::new` after the
 /// base catalog schema (profiles/tracks and their lifecycle columns) exists.
@@ -149,7 +150,7 @@ fn live_track_duration(conn: &rusqlite::Connection, track_id: i64) -> PlaybackRe
 fn validate_input(
     conn: &rusqlite::Connection,
     input: &PlaybackStateInput,
-) -> PlaybackResult<(String, String, Option<i64>, Vec<i64>, i64, f64)> {
+) -> PlaybackResult<ValidatedPlayback> {
     require_profile(conn, input.profile_id)?;
     let device_id = input.device_id.trim();
     if device_id.is_empty() || device_id.chars().count() > 128 {
@@ -315,8 +316,7 @@ fn live_ids(
         if chunk.is_empty() {
             continue;
         }
-        let placeholders = std::iter::repeat("?")
-            .take(chunk.len())
+        let placeholders = std::iter::repeat_n("?", chunk.len())
             .collect::<Vec<_>>()
             .join(",");
         let sql = format!(
