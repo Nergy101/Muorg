@@ -8,7 +8,7 @@
       "vue-demi"
     ]
   },
-  "version": "5.4.3",
+  "version": "5.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
