@@ -40,31 +40,31 @@ function openPlMenu(e: MouseEvent, pl: Playlist) {
   plMenu.value = { x: e.clientX, y: e.clientY, pl };
 }
 
-async function playlistTrackIds(id: number): Promise<number[]> {
-  const entries = await playlistApi.getPlaylistEntries(id);
-  return entries.map((e) => e.track_id);
-}
-
-function playIds(ids: number[]) {
-  if (!ids.length) return;
-  store.setQueueFromContext(ids);
-  store.setSelection([ids[0]]);
-  store.setPlayRequestTrackId(ids[0]);
-}
-
-async function playPlaylist(id: number) {
-  playIds(await playlistTrackIds(id));
-  store.setPlayingFromPlaylistId(id);
-}
-
-async function shufflePlaylist(id: number) {
-  const ids = await playlistTrackIds(id);
-  for (let i = ids.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [ids[i], ids[j]] = [ids[j], ids[i]];
+async function playlistEntries(pl: Playlist): Promise<{ entryId: number; trackId: number }[]> {
+  if (pl.smart_rules) {
+    const ids = await playlistStore.getSmartPlaylistTrackIds(pl.id);
+    return ids.map((trackId) => ({ entryId: -1, trackId }));
   }
-  playIds(ids);
-  store.setPlayingFromPlaylistId(id);
+  const entries = await playlistApi.getPlaylistEntries(pl.id);
+  return entries.map((entry) => ({ entryId: entry.entry_id, trackId: entry.track_id }));
+}
+
+async function playPlaylist(pl: Playlist) {
+  const entries = await playlistEntries(pl);
+  store.playContext(entries.map((entry) => entry.trackId), {
+    playlistId: pl.id,
+    entries,
+    shuffle: false,
+  });
+}
+
+async function shufflePlaylist(pl: Playlist) {
+  const entries = await playlistEntries(pl);
+  store.playContext(entries.map((entry) => entry.trackId), {
+    playlistId: pl.id,
+    entries,
+    shuffle: true,
+  });
 }
 </script>
 
@@ -102,7 +102,7 @@ async function shufflePlaylist(id: number) {
             <span class="block text-[11.5px] text-on-surface-variant">Playlist</span>
           </span>
           <FeatherIcon name="chevron-right" class="h-4 w-4 shrink-0 text-on-surface-variant" />
-          <CardHoverActions @play="playPlaylist(pl.id)" @shuffle="shufflePlaylist(pl.id)" />
+          <CardHoverActions @play="playPlaylist(pl)" @shuffle="shufflePlaylist(pl)" />
         </button>
       </div>
     </div>

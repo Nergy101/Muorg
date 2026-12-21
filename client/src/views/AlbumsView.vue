@@ -26,25 +26,12 @@ function closeAlbumMenu() {
 const albumMenuItem = computed(() => albums.value.find((a) => a.key === albumMenu.value?.key) ?? null);
 function menuPlayAlbum() {
   const a = albumMenuItem.value;
-  if (a) {
-    store.setQueueFromContext(a.trackIds);
-    store.setSelection([a.trackIds[0]]);
-    store.setPlayRequestTrackId(a.trackIds[0]);
-  }
+  if (a) store.playContext(a.trackIds, { shuffle: false });
   closeAlbumMenu();
 }
 function menuShuffleAlbum() {
   const a = albumMenuItem.value;
-  if (a) {
-    const ids = [...a.trackIds];
-    for (let i = ids.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [ids[i], ids[j]] = [ids[j], ids[i]];
-    }
-    store.setQueueFromContext(ids);
-    store.setSelection([ids[0]]);
-    store.setPlayRequestTrackId(ids[0]);
-  }
+  if (a) store.playContext(a.trackIds, { shuffle: true });
   closeAlbumMenu();
 }
 function menuViewArtist() {

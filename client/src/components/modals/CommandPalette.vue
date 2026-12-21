@@ -182,9 +182,7 @@ function playMusic(track: CatalogTrack): void {
     .map((e) => e.track)
     .filter((t): t is CatalogTrack => Boolean(t));
   const context = queue.includes(track) ? queue : [track];
-  store.setQueueFromContext(context.map((t) => t.id));
-  store.setSelection([track.id]);
-  store.setPlayRequestTrackId(track.id);
+  store.playContext(context.map((item) => item.id), { startTrackId: track.id, shuffle: false });
 }
 
 function runEntry(item: DesktopPaletteEntry): void {

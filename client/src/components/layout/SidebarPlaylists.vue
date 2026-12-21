@@ -3,7 +3,6 @@ import { computed, nextTick, onUnmounted, ref } from "vue";
 import { storeToRefs } from "pinia";
 import { useCatalogStore } from "../../stores/catalog";
 import { FAVORITES_PLAYLIST_NAME, usePlaylistStore } from "../../stores/playlists";
-import { useSettingsStore } from "../../stores/settings";
 import { usePlaylistAdd } from "../../composables/usePlaylistAdd";
 import { useClampedMenuPosition } from "../../composables/useClampedMenuPosition";
 import { getServerUrl } from "../../api/client";
@@ -20,7 +19,6 @@ import type { Playlist } from "../../types";
 
 const store = useCatalogStore();
 const playlistStore = usePlaylistStore();
-const settingsStore = useSettingsStore();
 const { activePlaylistId, playingFromPlaylistId, tracks } = storeToRefs(store);
 
 const availableGenres = computed(() => {
@@ -207,29 +205,25 @@ async function resolvePlaylistEntries(id: number) {
 
 async function handlePlayNowPlaylist(id: number) {
   const entries = await resolvePlaylistEntries(id);
-  store.setActivePlaylist(id, entries);
-  settingsStore.setShuffle(false);
-  store.setPlayingFromPlaylistId(id);
-  if (entries.length > 0) {
-    const first = entries[0];
-    store.setPlayRequestTrackId(first.trackId);
-    store.clearSelection();
-    store.toggleSelection(first.trackId);
-  }
+  const playlist = playlists.value.find((item) => item.id === id);
+  store.playContext(entries.map((entry) => entry.trackId), {
+    playlistId: id,
+    entries,
+    playlistName: playlist?.name,
+    shuffle: false,
+  });
   closePlaylistContextMenu();
 }
 
 async function handleShufflePlaylist(id: number) {
   const entries = await resolvePlaylistEntries(id);
-  store.setActivePlaylist(id, entries);
-  settingsStore.setShuffle(true);
-  store.setPlayingFromPlaylistId(id);
-  if (entries.length > 0) {
-    const pick = entries[Math.floor(Math.random() * entries.length)];
-    store.setPlayRequestTrackId(pick.trackId);
-    store.clearSelection();
-    store.toggleSelection(pick.trackId);
-  }
+  const playlist = playlists.value.find((item) => item.id === id);
+  store.playContext(entries.map((entry) => entry.trackId), {
+    playlistId: id,
+    entries,
+    playlistName: playlist?.name,
+    shuffle: true,
+  });
   closePlaylistContextMenu();
 }
 

@@ -3,7 +3,18 @@ import type { CatalogTrack } from "../types";
 import { useSettingsStore } from "./settings";
 import type { MissingMetadataField, SortableColumn } from "./settings";
 import { MOCK_ROOTS, MOCK_TRACKS } from "../mockTracks";
-import { playFuture, playHistory } from "../state/playback";
+import {
+  peekPlayFuture,
+  playFuture,
+  playHistory,
+  replacePlayHistory,
+  stepBackPlayHistory,
+} from "../state/playback";
+import {
+  nextContextCycleStart,
+  remainingContextTrackIds,
+  shuffleTrackIds,
+} from "../state/shuffleOrder";
 import * as api from "../api/catalog";
 import { logPlay, logRating, syncPendingEvents } from "./wrappedLog";
 
@@ -146,6 +157,22 @@ export const useCatalogStore = defineStore("catalog", {
      * moves the entry to the other side (reorderQueue adjusts the split).
      */
     queueSplitIndex: 0,
+    /** Original order of the current album/playlist/mix/table context. */
+    playbackContextTrackIds: [] as number[],
+    /** Tracks played in the current context cycle, including the current track. */
+    playbackContextPlayedTrackIds: [] as number[],
+    /** Upcoming context entries explicitly removed from the queue. */
+    playbackContextSkippedTrackIds: [] as number[],
+    /** Whether the current queue has already been arranged for the shuffle setting. */
+    playbackContextShuffleInitialized: false,
+    /** Whether the current track came from the explicit user-queue prefix. */
+    currentPlaybackFromUserQueue: false,
+    /** Set by next/previous actions so the selection watcher updates context once. */
+    pendingPlaybackNavigation: null as "next" | "previous" | null,
+    /** Incremented when a new context invalidates play history. */
+    playbackContextVersion: 0,
+    /** Context version whose queue was last consumed for the current track. */
+    currentPlaybackContextVersion: 0,
     /**
      * Set by clearQueueAndSelection (mode switch): _onFirstTracksPage then
      * skips seeding the selection with the new catalog's first track, so the
@@ -332,21 +359,135 @@ export const useCatalogStore = defineStore("catalog", {
     _trackIdByPath(path: string): number | undefined {
       return this.tracks.find((t) => t.path === path)?.id;
     },
+    _currentPlaybackTrack(): CatalogTrack | null {
+      if (this.selectedTrackIds.length === 1) {
+        const selected = this.tracks.find((track) => track.id === this.selectedTrackIds[0]);
+        if (selected) return selected;
+      }
+      if (this.currentPlayingTrackId == null) return null;
+      return this.tracks.find((track) => track.id === this.currentPlayingTrackId) ?? null;
+    },
+    _ensurePlaybackContext(currentTrackId: number) {
+      if (this.playbackContextTrackIds.length > 0) return;
+      const tableIds = this.tableOrderedTracks.map((track) => track.id);
+      const ids = tableIds.length > 0 ? [...tableIds] : [currentTrackId];
+      if (!ids.includes(currentTrackId)) ids.unshift(currentTrackId);
+      this.playbackContextTrackIds = ids;
+      const currentIndex = ids.indexOf(currentTrackId);
+      this.playbackContextPlayedTrackIds = currentIndex >= 0 ? ids.slice(0, currentIndex + 1) : [];
+      this.playbackContextSkippedTrackIds = [];
+      this.playbackContextShuffleInitialized = false;
+    },
+    _rebuildPlaybackQueue() {
+      if (this.shuffleAllActive || this.playbackContextTrackIds.length === 0) return;
+      const split = Math.max(0, Math.min(this.queueSplitIndex, this.queueTrackIds.length));
+      const userQueue = this.queueTrackIds.slice(0, split);
+      let remaining = remainingContextTrackIds(
+        this.playbackContextTrackIds,
+        this.playbackContextPlayedTrackIds,
+        this.playbackContextSkippedTrackIds,
+      );
+      if (useSettingsStore().shuffle) remaining = shuffleTrackIds(remaining);
+      this.queueTrackIds = [...userQueue, ...remaining];
+      this.queueSplitIndex = userQueue.length;
+    },
+    _startNextPlaybackContextCycle(firstTrackId: number) {
+      const context = this.playbackContextTrackIds;
+      if (context.length === 0) return;
+      const firstIndex = context.indexOf(firstTrackId);
+      const first = firstIndex >= 0 ? firstTrackId : context[0];
+      const firstContextIndex = firstIndex >= 0 ? firstIndex : 0;
+      let remaining = context.filter((_, index) => index !== firstContextIndex);
+      if (useSettingsStore().shuffle) remaining = shuffleTrackIds(remaining);
+      const split = Math.max(0, Math.min(this.queueSplitIndex, this.queueTrackIds.length));
+      const userQueue = this.queueTrackIds.slice(0, split);
+      // The first track is about to become current, so it is already in the
+      // played set and is not left in the visible up-next queue.
+      this.playbackContextPlayedTrackIds = [first];
+      this.playbackContextSkippedTrackIds = [];
+      this.playbackContextShuffleInitialized = true;
+      this.queueTrackIds = [...userQueue, ...remaining];
+      this.queueSplitIndex = userQueue.length;
+    },
     setCurrentPlaying(id: number | null) {
+      const navigation = this.pendingPlaybackNavigation;
+      this.pendingPlaybackNavigation = null;
       const changed = id !== this.currentPlayingTrackId;
+
+      // A null id can mean that the track page has not streamed in yet. Keep
+      // the playlist/context markers until a real context change replaces them.
+      if (id == null) {
+        this.currentPlayingTrackId = null;
+        this.currentPlaybackFromUserQueue = false;
+        return;
+      }
+      // Metadata refreshes can re-run the selection watcher for the same track.
+      // They must not consume a track that the user just re-added to the queue.
+      // A new context with the same track ID must still initialize its queue.
+      const contextChanged = this.currentPlaybackContextVersion !== this.playbackContextVersion;
+      if (!changed && navigation == null && !contextChanged) return;
+      this.currentPlaybackContextVersion = this.playbackContextVersion;
       this.currentPlayingTrackId = id;
-      // Note: a null id (e.g. the track's page hasn't streamed into
-      // `tracks` yet) must NOT clear playingFromPlaylistId — the queue still
-      // came from that playlist. Context changes clear it in
-      // setQueueFromContext instead.
-      if (id != null) {
-        const idx = this.queueTrackIds.indexOf(id);
-        if (idx >= 0) {
-          this.queueTrackIds = this.queueTrackIds.filter((_, i) => i !== idx);
-          if (idx < this.queueSplitIndex) this.queueSplitIndex = Math.max(0, this.queueSplitIndex - 1);
+
+      if (this.shuffleAllActive) {
+        const queueIndex = this.queueTrackIds.indexOf(id);
+        if (queueIndex >= 0) {
+          this.queueTrackIds = this.queueTrackIds.filter((_, index) => index !== queueIndex);
+          if (queueIndex < this.queueSplitIndex) {
+            this.queueSplitIndex = Math.max(0, this.queueSplitIndex - 1);
+          }
         }
         if (changed) this._topUpShuffleAllQueue();
+        return;
       }
+
+      // A paused selection alone must not manufacture an up-next queue.
+      // Explicit play, shuffle, and Next actions initialize the context lazily.
+      const queueIndex = this.queueTrackIds.indexOf(id);
+      let fromUserQueue = queueIndex >= 0 && queueIndex < this.queueSplitIndex;
+      if (navigation === "previous") {
+        fromUserQueue = !this.playbackContextTrackIds.includes(id);
+      }
+      if (queueIndex >= 0) {
+        this.queueTrackIds = this.queueTrackIds.filter((_, index) => index !== queueIndex);
+        if (queueIndex < this.queueSplitIndex) {
+          this.queueSplitIndex = Math.max(0, this.queueSplitIndex - 1);
+        }
+      }
+
+      const skippedIndex = this.playbackContextSkippedTrackIds.indexOf(id);
+      if (skippedIndex >= 0) this.playbackContextSkippedTrackIds.splice(skippedIndex, 1);
+      const contextWasEmpty = this.playbackContextPlayedTrackIds.length === 0;
+      if (!fromUserQueue && this.playbackContextTrackIds.length > 0) {
+        if (navigation === "previous") {
+          const playedIndex = this.playbackContextPlayedTrackIds.lastIndexOf(id);
+          if (playedIndex >= 0) {
+            this.playbackContextPlayedTrackIds = this.playbackContextPlayedTrackIds.slice(0, playedIndex + 1);
+          } else {
+            const contextIndex = this.playbackContextTrackIds.indexOf(id);
+            if (contextIndex >= 0) {
+              this.playbackContextPlayedTrackIds = this.playbackContextTrackIds.slice(0, contextIndex + 1);
+            }
+          }
+        } else {
+          const playedIndex = this.playbackContextPlayedTrackIds.lastIndexOf(id);
+          if (playedIndex >= 0) {
+            this.playbackContextPlayedTrackIds = this.playbackContextPlayedTrackIds.slice(0, playedIndex + 1);
+          } else {
+            this.playbackContextPlayedTrackIds = [...this.playbackContextPlayedTrackIds, id];
+          }
+        }
+      }
+      this.currentPlaybackFromUserQueue = fromUserQueue;
+
+      const shouldRebuild =
+        navigation === "previous" ||
+        navigation == null ||
+        contextWasEmpty ||
+        (useSettingsStore().shuffle && !this.playbackContextShuffleInitialized);
+      if (shouldRebuild) this._rebuildPlaybackQueue();
+      this.playbackContextShuffleInitialized = true;
+      if (changed) this._topUpShuffleAllQueue();
     },
     setPlayingFromPlaylistId(id: number | null) {
       this.playingFromPlaylistId = id;
@@ -820,10 +961,24 @@ export const useCatalogStore = defineStore("catalog", {
     restoreSession(queueTrackIds: number[], queueSplitIndex = 0) {
       const existingIds = new Set(this.tracks.map((t) => t.id));
       const valid = queueTrackIds.filter((id) => existingIds.has(id));
-      if (valid.length > 0) {
-        this.queueTrackIds = valid;
-        this.queueSplitIndex = Math.max(0, Math.min(queueSplitIndex, valid.length));
-      }
+      if (valid.length === 0) return;
+      const settingsStore = useSettingsStore();
+      const currentId = settingsStore.sessionCurrentTrackId;
+      const history = playHistory.value.filter((id) => existingIds.has(id));
+      const context = [...history];
+      if (currentId != null && existingIds.has(currentId)) context.push(currentId);
+      context.push(...valid);
+      this.queueTrackIds = valid;
+      this.queueSplitIndex = Math.max(0, Math.min(queueSplitIndex, valid.length));
+      this.playbackContextTrackIds = context;
+      this.playbackContextPlayedTrackIds = currentId == null ? [] : [...history, currentId];
+      this.playbackContextSkippedTrackIds = [];
+      this.playbackContextShuffleInitialized = true;
+      this.currentPlaybackFromUserQueue = false;
+      this.pendingPlaybackNavigation = null;
+      this.playbackContextVersion += 1;
+      this.shuffleAllActive = false;
+      this.shuffleAllPoolIds = [];
     },
     async recordPlay(path: string) {
       if (isMock()) return;
@@ -930,9 +1085,190 @@ export const useCatalogStore = defineStore("catalog", {
     setQueueFromContext(trackIds: number[]) {
       this.queueTrackIds = [...trackIds];
       this.queueSplitIndex = 0;
+      this.playbackContextTrackIds = [...trackIds];
+      this.playbackContextPlayedTrackIds = [];
+      this.playbackContextSkippedTrackIds = [];
+      this.playbackContextShuffleInitialized = false;
+      this.currentPlaybackFromUserQueue = false;
+      this.pendingPlaybackNavigation = null;
+      this.playbackContextVersion += 1;
+      replacePlayHistory([]);
+      // A new context must not inherit an old library-wide shuffle pool.
+      this.shuffleAllActive = false;
+      this.shuffleAllPoolIds = [];
       // A new playback context is not a playlist unless the caller says so
       // right after this call (playlist play paths set it explicitly).
       this.playingFromPlaylistId = null;
+    },
+    /** Start a complete playback context through one consistent code path. */
+    playContext(
+      trackIds: number[],
+      options: {
+        shuffle?: boolean;
+        startTrackId?: number;
+        playlistId?: number;
+        entries?: { entryId: number; trackId: number }[];
+        playlistName?: string;
+      } = {},
+    ): number | null {
+      if (trackIds.length === 0) return null;
+      this.setQueueFromContext(trackIds);
+      if (options.playlistId != null) {
+        const entries = options.entries ?? trackIds.map((trackId) => ({ entryId: -1, trackId }));
+        this.setActivePlaylist(options.playlistId, entries, options.playlistName);
+        this.setPlayingFromPlaylistId(options.playlistId);
+      } else {
+        this.clearActivePlaylist();
+        this.setPlayingFromPlaylistId(null);
+      }
+      const settingsStore = useSettingsStore();
+      if (options.shuffle != null) settingsStore.setShuffle(options.shuffle);
+      this.playbackContextShuffleInitialized = false;
+      const startTrackId = options.startTrackId ??
+        (options.shuffle ? trackIds[Math.floor(Math.random() * trackIds.length)] : trackIds[0]);
+      this.setSelection([startTrackId]);
+      this.setPlayRequestTrackId(startTrackId);
+      if (this.currentPlayingTrackId === startTrackId) this.setCurrentPlaying(startTrackId);
+      return startTrackId;
+    },
+    _firstKnownTrack(trackIds: readonly number[]): CatalogTrack | null {
+      for (const id of trackIds) {
+        const track = this.tracks.find((candidate) => candidate.id === id);
+        if (track) return track;
+      }
+      return null;
+    },
+    getNextPlaybackTrack(forAutoAdvance = false): CatalogTrack | null {
+      const current = this._currentPlaybackTrack();
+      if (!current) return null;
+      const settingsStore = useSettingsStore();
+      const known = (id: number) => this.tracks.some((track) => track.id === id);
+      const futureId = peekPlayFuture(known);
+      if (futureId != null) {
+        const futureTrack = this.tracks.find((track) => track.id === futureId);
+        if (futureTrack) return futureTrack;
+      }
+      if (forAutoAdvance && settingsStore.repeat === "one") return current;
+
+      if (this.shuffleAllActive) return this._firstKnownTrack(this.queueTrackIds);
+
+      const userQueue = this.queueTrackIds.slice(0, this.queueSplitIndex);
+      const userNext = this._firstKnownTrack(userQueue);
+      if (userNext) return userNext;
+      const systemNext = this._firstKnownTrack(this.queueTrackIds.slice(this.queueSplitIndex));
+      if (systemNext) return systemNext;
+      if (this.queueTrackIds.length > 0) return null;
+
+      if (this.playbackContextTrackIds.length > 0) {
+        const remaining = remainingContextTrackIds(
+          this.playbackContextTrackIds,
+          this.playbackContextPlayedTrackIds,
+          this.playbackContextSkippedTrackIds,
+        );
+        const remainingNext = this._firstKnownTrack(remaining);
+        if (remainingNext) return remainingNext;
+        if (settingsStore.repeat === "all") {
+          const first = nextContextCycleStart(this.playbackContextTrackIds, current.id);
+          return first == null ? null : this._firstKnownTrack([first]);
+        }
+        if (settingsStore.continuousPlayback) {
+          const table = this.tableOrderedTracks;
+          const index = table.findIndex((track) => track.id === current.id);
+          return table[index + 1] ?? table[0] ?? null;
+        }
+        return null;
+      }
+
+      const table = this.tableOrderedTracks;
+      if (table.length === 0) return null;
+      if (settingsStore.shuffle) {
+        const others = table.filter((track) => track.id !== current.id);
+        return others.length > 0 ? others[Math.floor(Math.random() * others.length)] : null;
+      }
+      const index = table.findIndex((track) => track.id === current.id);
+      if (index >= 0 && index + 1 < table.length) return table[index + 1];
+      if (index < 0) return table[0];
+      if (settingsStore.repeat === "all" || settingsStore.continuousPlayback) return table[0];
+      return null;
+    },
+    getPreviousPlaybackTrack(): CatalogTrack | null {
+      const current = this._currentPlaybackTrack();
+      if (!current) return null;
+      const known = (id: number) => this.tracks.some((track) => track.id === id);
+      for (let index = playHistory.value.length - 1; index >= 0; index--) {
+        const id = playHistory.value[index];
+        if (!known(id)) continue;
+        return this.tracks.find((track) => track.id === id) ?? null;
+      }
+      if (this.currentPlaybackFromUserQueue) return null;
+      const playedIndex = this.playbackContextPlayedTrackIds.lastIndexOf(current.id);
+      if (playedIndex > 0) {
+        return this._firstKnownTrack([this.playbackContextPlayedTrackIds[playedIndex - 1]]);
+      }
+      if (playedIndex === 0) return null;
+      const contextIndex = this.playbackContextTrackIds.indexOf(current.id);
+      if (contextIndex > 0) return this._firstKnownTrack([this.playbackContextTrackIds[contextIndex - 1]]);
+      const table = this.tableOrderedTracks;
+      const tableIndex = table.findIndex((track) => track.id === current.id);
+      return tableIndex > 0 ? table[tableIndex - 1] : null;
+    },
+    playNextPlaybackTrack(forAutoAdvance = false): CatalogTrack | null {
+      const current = this._currentPlaybackTrack();
+      if (current && !this.shuffleAllActive && this.playbackContextTrackIds.length === 0) {
+        this._ensurePlaybackContext(current.id);
+        this._rebuildPlaybackQueue();
+        this.playbackContextShuffleInitialized = true;
+      }
+      const next = this.getNextPlaybackTrack(forAutoAdvance);
+      if (!next) return null;
+      if (next.id === current?.id) return next;
+      const settingsStore = useSettingsStore();
+      if (!this.shuffleAllActive && this.playbackContextTrackIds.length > 0) {
+        const known = (id: number) => this.tracks.some((track) => track.id === id);
+        const fromHistory = peekPlayFuture(known) === next.id;
+        const remaining = remainingContextTrackIds(
+          this.playbackContextTrackIds,
+          this.playbackContextPlayedTrackIds,
+          this.playbackContextSkippedTrackIds,
+        );
+        const contextExhausted = this.queueTrackIds.length === 0 && remaining.length === 0;
+        if (contextExhausted && !fromHistory && settingsStore.repeat === "all") {
+          this._startNextPlaybackContextCycle(next.id);
+        } else if (this.queueTrackIds.length === 0 && remaining.length > 0 && !fromHistory) {
+          this._rebuildPlaybackQueue();
+        }
+      }
+      this.pendingPlaybackNavigation = "next";
+      this.setPlayRequestTrackId(next.id);
+      this.clearSelection();
+      this.toggleSelection(next.id);
+      return next;
+    },
+    playPreviousPlaybackTrack(): CatalogTrack | null {
+      const current = this._currentPlaybackTrack();
+      if (!current) return null;
+      const known = (id: number) => this.tracks.some((track) => track.id === id);
+      const backId = stepBackPlayHistory(current.id, known);
+      const target = backId == null
+        ? this.getPreviousPlaybackTrack()
+        : this.tracks.find((track) => track.id === backId) ?? null;
+      if (!target) return null;
+      if (target.id === current.id) return target;
+      this.pendingPlaybackNavigation = "previous";
+      this.setPlayRequestTrackId(target.id);
+      this.clearSelection();
+      this.toggleSelection(target.id);
+      return target;
+    },
+    setShuffleEnabled(value: boolean) {
+      const settingsStore = useSettingsStore();
+      if (settingsStore.shuffle === value) return;
+      settingsStore.setShuffle(value);
+      if (this.shuffleAllActive) return;
+      const current = this._currentPlaybackTrack();
+      if (current) this._ensurePlaybackContext(current.id);
+      this.playbackContextShuffleInitialized = true;
+      this._rebuildPlaybackQueue();
     },
     /**
      * User "Add to queue": insert at the split boundary (end of "Your queue")
@@ -957,8 +1293,14 @@ export const useCatalogStore = defineStore("catalog", {
     },
     removeFromQueueAtIndex(index: number) {
       if (index < 0 || index >= this.queueTrackIds.length) return;
+      const id = this.queueTrackIds[index];
+      const isSystemContextEntry =
+        index >= this.queueSplitIndex &&
+        this.playbackContextTrackIds.length > 0 &&
+        !this.shuffleAllActive;
       this.queueTrackIds = this.queueTrackIds.filter((_, i) => i !== index);
       if (index < this.queueSplitIndex) this.queueSplitIndex = Math.max(0, this.queueSplitIndex - 1);
+      if (isSystemContextEntry) this.playbackContextSkippedTrackIds.push(id);
     },
     reorderQueue(fromIndex: number, toIndex: number) {
       if (fromIndex === toIndex) return;
@@ -981,6 +1323,14 @@ export const useCatalogStore = defineStore("catalog", {
     clearQueue() {
       this.queueTrackIds = [];
       this.queueSplitIndex = 0;
+      this.playbackContextTrackIds = [];
+      this.playbackContextPlayedTrackIds = [];
+      this.playbackContextSkippedTrackIds = [];
+      this.playbackContextShuffleInitialized = false;
+      this.currentPlaybackFromUserQueue = false;
+      this.pendingPlaybackNavigation = null;
+      this.playbackContextVersion += 1;
+      replacePlayHistory([]);
       // An explicit clear also ends a running "Shuffle all" so it does not refill.
       this.shuffleAllActive = false;
       this.shuffleAllPoolIds = [];
@@ -1017,21 +1367,28 @@ export const useCatalogStore = defineStore("catalog", {
       const settingsStore = useSettingsStore();
       // Shuffle-all is its own ordering; the random-next toggle would fight it.
       settingsStore.setShuffle(false);
-      const shuffled = [...tracks];
-      for (let i = shuffled.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-      }
+      const shuffled = shuffleTrackIds(tracks.map((track) => track.id));
       const batch = shuffled.slice(0, SHUFFLE_ALL_BATCH);
-      this.shuffleAllPoolIds = shuffled.slice(batch.length).map((t) => t.id);
+      this.shuffleAllPoolIds = shuffled.slice(batch.length);
       this.shuffleAllActive = true;
+      this.playbackContextTrackIds = [];
+      this.playbackContextPlayedTrackIds = [];
+      this.playbackContextSkippedTrackIds = [];
+      this.playbackContextShuffleInitialized = true;
+      this.currentPlaybackFromUserQueue = false;
+      this.pendingPlaybackNavigation = null;
+      this.playbackContextVersion += 1;
+      replacePlayHistory([]);
+      this.clearActivePlaylist();
+      this.playingFromPlaylistId = null;
       // A new context replaces the queue — queued tracks belonged to the previous context.
-      this.queueTrackIds = batch.map((t) => t.id);
+      this.queueTrackIds = [...batch];
       this.queueSplitIndex = 0;
       const first = batch[0];
-      this.setPlayRequestTrackId(first.id);
+      this.setPlayRequestTrackId(first);
       this.clearSelection();
-      this.toggleSelection(first.id);
+      this.toggleSelection(first);
+      if (this.currentPlayingTrackId === first) this.setCurrentPlaying(first);
     },
     /** Top up the queue from the "Shuffle all" pool when it runs low. */
     _topUpShuffleAllQueue() {

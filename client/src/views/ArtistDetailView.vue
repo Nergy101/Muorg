@@ -110,20 +110,10 @@ function closeAlbumMenu() {
 const menuAlbum = computed(() => artistAlbums.value.find((a) => a.key === albumMenu.value?.key) ?? null);
 function playAlbumCard(a: (typeof artistAlbums.value)[number]) {
   if (!a.trackIds.length) return;
-  store.setQueueFromContext(a.trackIds);
-  store.setSelection([a.trackIds[0]]);
-  store.setPlayRequestTrackId(a.trackIds[0]);
+  store.playContext(a.trackIds, { shuffle: false });
 }
 function shuffleAlbumCard(a: (typeof artistAlbums.value)[number]) {
-  const ids = [...a.trackIds];
-  for (let i = ids.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [ids[i], ids[j]] = [ids[j], ids[i]];
-  }
-  if (!ids.length) return;
-  store.setQueueFromContext(ids);
-  store.setSelection([ids[0]]);
-  store.setPlayRequestTrackId(ids[0]);
+  if (a.trackIds.length) store.playContext(a.trackIds, { shuffle: true });
 }
 function menuViewArtist() {
   closeAlbumMenu();
@@ -141,21 +131,15 @@ function closeTrackMenu() {
 }
 
 function shufflePlayAll() {
-  const ids = artistTracks.value.map((t) => t.id);
-  for (let i = ids.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [ids[i], ids[j]] = [ids[j], ids[i]];
-  }
-  if (!ids.length) return;
-  store.setQueueFromContext(ids);
-  store.setSelection([ids[0]]);
-  store.setPlayRequestTrackId(ids[0]);
+  const ids = artistTracks.value.map((track) => track.id);
+  if (ids.length) store.playContext(ids, { shuffle: true });
 }
 
 function playTrack(track: (typeof artistTracks.value)[number]) {
-  store.setQueueFromContext(artistTracks.value.map((t) => t.id));
-  store.setSelection([track.id]);
-  store.setPlayRequestTrackId(track.id);
+  store.playContext(artistTracks.value.map((item) => item.id), {
+    startTrackId: track.id,
+    shuffle: false,
+  });
 }
 
 function fmtDuration(secs: number): string {

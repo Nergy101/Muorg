@@ -11,9 +11,10 @@ import { useSettingsStore } from "../../stores/settings";
 import { useCastStore } from "../../stores/cast";
 import { usePlaylistStore } from "../../stores/playlists";
 import { usePlaylistAdd } from "../../composables/usePlaylistAdd";
+import { usePlaybackControls } from "../../composables/usePlaybackControls";
 import * as castApi from "../../api/cast";
 import { cancelPendingPausedResume } from "../../state/playerControls";
-import { flacSeekOffset, peekPlayFuture, playHistory, stepBackPlayHistory } from "../../state/playback";
+import { flacSeekOffset } from "../../state/playback";
 import TrackAlbumArt from "../shared/TrackAlbumArt.vue";
 import VolumeControl from "./VolumeControl.vue";
 import FeatherIcon from "@shared/components/FeatherIcon.vue";
@@ -44,8 +45,8 @@ const emit = defineEmits<{
 const store = useCatalogStore();
 const settingsStore = useSettingsStore();
 const castStore = useCastStore();
-const { selectedTracks, tableOrderedTracks, queueTracks } = storeToRefs(store);
-const { shuffle, repeat, continuousPlayback, playbarShowAlbumInMarquee, playbarShowRatingInMaximized } = storeToRefs(settingsStore);
+const { selectedTracks, queueTracks } = storeToRefs(store);
+const { shuffle, repeat, playbarShowAlbumInMarquee, playbarShowRatingInMaximized } = storeToRefs(settingsStore);
 const { isCasting } = storeToRefs(castStore);
 
 /** Album art size in px when panel height is provided; scales with panel up to full available height. */
@@ -56,59 +57,17 @@ const playbarAlbumArtSizePx = computed(() => {
   return Math.max(128, h - reserved);
 });
 
-/** List used for next/previous: queue takes priority over shuffle; shuffle applies to table when queue empty. */
-const playbackList = computed(() => {
-  if (queueTracks.value.length > 0) return queueTracks.value;
-  return tableOrderedTracks.value;
-});
+const playbackControls = usePlaybackControls();
+const {
+  getNextTrack,
+  getPreviousTrack,
+  playNext: playNextShared,
+  playPrevious: playPreviousShared,
+  toggleShuffle,
+} = playbackControls;
 
-function getNextTrack(): CatalogTrack | null {
-  const current = singleTrack.value;
-  const list = playbackList.value;
-  if (!current || !list.length) return null;
-  // Q31: after Previous, Next returns through what was stepped back over.
-  const futureId = peekPlayFuture((id) => store.tracks.some((t) => t.id === id));
-  if (futureId != null) {
-    const futureTrack = store.tracks.find((t) => t.id === futureId);
-    if (futureTrack) return futureTrack;
-  }
-  // Shuffle only applies when the queue is empty; queue tracks always play in order.
-  if (shuffle.value && queueTracks.value.length === 0) {
-    const others = list.filter((t) => t.id !== current.id);
-    return others.length > 0 ? others[Math.floor(Math.random() * others.length)] : null;
-  }
-  const idx = list.findIndex((t) => t.id === current.id);
-  if (idx >= 0 && idx + 1 < list.length) return list[idx + 1];
-  if (idx < 0 && list.length > 0) return list[0];
-  if (idx >= 0 && idx === list.length - 1 && continuousPlayback.value) {
-    const table = tableOrderedTracks.value;
-    if (table.length === 0) return null;
-    const tableIdx = table.findIndex((t) => t.id === current.id);
-    if (tableIdx >= 0 && tableIdx + 1 < table.length) return table[tableIdx + 1];
-    return table[0];
-  }
-  return null;
-}
-
-function getPreviousTrack(): CatalogTrack | null {
-  const current = singleTrack.value;
-  const list = playbackList.value;
-  if (!current || !list.length) return null;
-  if (shuffle.value) {
-    const idx = list.findIndex((t) => t.id === current.id);
-    if (idx <= 0) return null;
-    return list[idx - 1];
-  }
-  const idx = list.findIndex((t) => t.id === current.id);
-  if (idx > 0) return list[idx - 1];
-  return null;
-}
-
-/** Q31: Previous is available with play history to step back to, or a table neighbour. */
 const canPlayPrevious = computed(() => {
-  if (!singleTrack.value) return false;
-  if (playHistory.value.some((id) => store.tracks.some((t) => t.id === id))) return true;
-  return getPreviousTrack() != null;
+  return singleTrack.value != null && getPreviousTrack() != null;
 });
 
 const isPlaying = ref(false);
@@ -328,27 +287,17 @@ function formatBytes(bytes: number): string {
 }
 
 function playNext() {
-  const next = getNextTrack();
+  const current = singleTrack.value;
+  const next = playNextShared();
   if (!next) return;
-  const queueIdx = store.queueTrackIds.indexOf(next.id);
-  if (queueIdx >= 0) store.removeFromQueueAtIndex(queueIdx);
-  store.setPlayRequestTrackId(next.id);
-  store.clearSelection();
-  store.toggleSelection(next.id);
+  if (next.id === current?.id) restart();
 }
 
 function playPrevious() {
   const current = singleTrack.value;
-  if (!current) return;
-  // Q31: step back through what was actually played, not the table neighbour.
-  const backId = stepBackPlayHistory(current.id, (id) => store.tracks.some((t) => t.id === id));
-  const target = backId != null
-    ? store.tracks.find((t) => t.id === backId) ?? null
-    : getPreviousTrack();
+  const target = playPreviousShared();
   if (!target) return;
-  store.setPlayRequestTrackId(target.id);
-  store.clearSelection();
-  store.toggleSelection(target.id);
+  if (target.id === current?.id) restart();
 }
 
 function restart() {
@@ -629,7 +578,7 @@ onUnmounted(() => {
             <span class="mpx-time mpx-time-total">-{{ formatTime(Math.max(0, displayDuration - currentTime)) }}</span>
           </div>
           <div class="mpx-actions">
-            <button type="button" class="mpx-shuffle-btn" :class="{ 'mpx-shuffle-btn--active': shuffle }" aria-label="Shuffle" :aria-pressed="shuffle" @click="settingsStore.setShuffle(!shuffle)">
+            <button type="button" class="mpx-shuffle-btn" :class="{ 'mpx-shuffle-btn--active': shuffle }" aria-label="Shuffle" :aria-pressed="shuffle" @click="toggleShuffle">
               <FeatherIcon name="shuffle" class="h-5 w-5" />
             </button>
             <button type="button" class="mpx-nav-btn" aria-label="Previous track" @click="playPrevious" :disabled="!canPlayPrevious">
@@ -784,7 +733,7 @@ onUnmounted(() => {
             :class="shuffle ? 'shuffle-active-bg text-on-primary' : 'text-on-surface-variant'"
             aria-label="Shuffle next track"
             :aria-pressed="shuffle"
-            @click="settingsStore.setShuffle(!shuffle)"
+            @click="toggleShuffle"
           >
             <FeatherIcon name="shuffle" class="h-4 w-4" />
           </button>

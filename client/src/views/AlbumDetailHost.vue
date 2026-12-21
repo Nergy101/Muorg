@@ -68,9 +68,7 @@ function fmtDuration(secs: number): string {
 
 function playAlbum() {
   if (!albumTracks.value.length) return;
-  store.setQueueFromContext(albumTracks.value.map((t) => t.id));
-  store.setSelection([albumTracks.value[0].id]);
-  store.setPlayRequestTrackId(albumTracks.value[0].id);
+  store.playContext(albumTracks.value.map((track) => track.id), { shuffle: false });
 }
 
 function addToQueue() {
@@ -78,21 +76,15 @@ function addToQueue() {
 }
 
 function shuffleAlbum() {
-  const ids = albumTracks.value.map((t) => t.id);
-  for (let i = ids.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [ids[i], ids[j]] = [ids[j], ids[i]];
-  }
-  if (!ids.length) return;
-  store.setQueueFromContext(ids);
-  store.setSelection([ids[0]]);
-  store.setPlayRequestTrackId(ids[0]);
+  const ids = albumTracks.value.map((track) => track.id);
+  if (ids.length) store.playContext(ids, { shuffle: true });
 }
 
 function playTrack(track: (typeof albumTracks.value)[number]) {
-  store.setQueueFromContext(albumTracks.value.map((t) => t.id));
-  store.setSelection([track.id]);
-  store.setPlayRequestTrackId(track.id);
+  store.playContext(albumTracks.value.map((item) => item.id), {
+    startTrackId: track.id,
+    shuffle: false,
+  });
 }
 
 // ── Per-row 3-dots menu ─────────────────────────────────────────────────────

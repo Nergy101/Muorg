@@ -50,10 +50,12 @@ function openMix(mix: Mix) {
 function playMix(mix: Mix) {
   if (mix.trackIds.length === 0) return;
   openMix(mix);
-  settingsStore.setShuffle(false);
-  store.clearSelection();
-  store.toggleSelection(mix.trackIds[0]);
-  store.setPlayRequestTrackId(mix.trackIds[0]);
+  store.playContext(mix.trackIds, {
+    playlistId: filterId(mix),
+    entries: mix.trackIds.map((trackId) => ({ entryId: -1, trackId })),
+    playlistName: mix.name,
+    shuffle: false,
+  });
 }
 
 /** Turn a throwaway mix into a real playlist, tracks and icon included. */

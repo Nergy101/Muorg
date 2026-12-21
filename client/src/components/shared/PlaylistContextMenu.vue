@@ -7,7 +7,6 @@ import PlaylistIconPicker from "./PlaylistIconPicker.vue";
 import PlaylistExportDialog from "./PlaylistExportDialog.vue";
 import { usePlaylistStore, FAVORITES_PLAYLIST_NAME } from "../../stores/playlists";
 import { useCatalogStore } from "../../stores/catalog";
-import { useSettingsStore } from "../../stores/settings";
 import type { Playlist } from "../../types";
 
 /**
@@ -27,7 +26,6 @@ const { style: menuStyle } = useClampedMenuPosition(() => ({ x: props.x, y: prop
 
 const playlistStore = usePlaylistStore();
 const store = useCatalogStore();
-const settingsStore = useSettingsStore();
 
 /** The Favorites playlist is server-owned: no rename/icon change, no delete. */
 const isFavorites = computed(() => props.playlist.name === FAVORITES_PLAYLIST_NAME);
@@ -45,28 +43,23 @@ async function resolveEntries() {
 
 async function playNow() {
   const entries = await resolveEntries();
-  store.setActivePlaylist(props.playlist.id, entries, props.playlist.name);
-  settingsStore.setShuffle(false);
-  store.setPlayingFromPlaylistId(props.playlist.id);
-  if (entries.length > 0) {
-    store.setPlayRequestTrackId(entries[0].trackId);
-    store.clearSelection();
-    store.toggleSelection(entries[0].trackId);
-  }
+  store.playContext(entries.map((entry) => entry.trackId), {
+    playlistId: props.playlist.id,
+    entries,
+    playlistName: props.playlist.name,
+    shuffle: false,
+  });
   emit("close");
 }
 
 async function shuffle() {
   const entries = await resolveEntries();
-  store.setActivePlaylist(props.playlist.id, entries, props.playlist.name);
-  settingsStore.setShuffle(true);
-  store.setPlayingFromPlaylistId(props.playlist.id);
-  if (entries.length > 0) {
-    const pick = entries[Math.floor(Math.random() * entries.length)];
-    store.setPlayRequestTrackId(pick.trackId);
-    store.clearSelection();
-    store.toggleSelection(pick.trackId);
-  }
+  store.playContext(entries.map((entry) => entry.trackId), {
+    playlistId: props.playlist.id,
+    entries,
+    playlistName: props.playlist.name,
+    shuffle: true,
+  });
   emit("close");
 }
 

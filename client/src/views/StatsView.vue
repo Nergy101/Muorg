@@ -118,9 +118,7 @@ watch([topTracks, topArtists, topAlbums], () => void loadCovers(), { deep: true 
 // ── Click actions on the top lists ──────────────────────────────────────────
 function playTopTrack(t: TopTrackStat) {
   if (t.track_id == null) return;
-  store.setQueueFromContext([t.track_id]);
-  store.setSelection([t.track_id]);
-  store.setPlayRequestTrackId(t.track_id);
+  store.playContext([t.track_id], { shuffle: false });
 }
 function openTopArtist(a: TopArtistStat) {
   if (a.artist) navigate({ name: "artist", key: a.artist });

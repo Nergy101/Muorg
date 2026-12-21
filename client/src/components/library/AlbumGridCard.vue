@@ -27,21 +27,11 @@ const cardStyle = computed(() => props.styleOverride ?? settingsStore.cardStyle)
 
 function playAlbum() {
   if (!props.album.trackIds.length) return;
-  store.setQueueFromContext(props.album.trackIds);
-  store.setSelection([props.album.trackIds[0]]);
-  store.setPlayRequestTrackId(props.album.trackIds[0]);
+  store.playContext(props.album.trackIds, { shuffle: false });
 }
 
 function shuffleAlbum() {
-  const ids = [...props.album.trackIds];
-  for (let i = ids.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [ids[i], ids[j]] = [ids[j], ids[i]];
-  }
-  if (!ids.length) return;
-  store.setQueueFromContext(ids);
-  store.setSelection([ids[0]]);
-  store.setPlayRequestTrackId(ids[0]);
+  if (props.album.trackIds.length) store.playContext(props.album.trackIds, { shuffle: true });
 }
 
 function onDragStart(e: DragEvent) {

@@ -153,11 +153,9 @@ function openAlbum(key: string) {
 
 /** Queue the tracks and start playback — the player bar watches the selection,
  *  so the first track must be selected for playRequestTrackId to take effect. */
-function playIds(ids: number[]) {
+function playIds(ids: number[], options: { shuffle?: boolean; playlistId?: number } = {}) {
   if (!ids.length) return;
-  store.setQueueFromContext(ids);
-  store.setSelection([ids[0]]);
-  store.setPlayRequestTrackId(ids[0]);
+  store.playContext(ids, { shuffle: false, ...options });
 }
 
 function playAlbum(album: AlbumGridItem) {
@@ -165,12 +163,7 @@ function playAlbum(album: AlbumGridItem) {
 }
 
 function shuffleIds(ids: number[]) {
-  const shuffled = [...ids];
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-  }
-  playIds(shuffled);
+  playIds(ids, { shuffle: true });
 }
 
 function shuffleAlbum(album: AlbumGridItem) {
@@ -268,11 +261,11 @@ async function playlistTrackIds(pl: Playlist): Promise<number[]> {
 }
 
 async function playPlaylist(pl: Playlist) {
-  playIds(await playlistTrackIds(pl));
+  playIds(await playlistTrackIds(pl), { playlistId: pl.id, shuffle: false });
 }
 
 async function shufflePlaylist(pl: Playlist) {
-  shuffleIds(await playlistTrackIds(pl));
+  playIds(await playlistTrackIds(pl), { playlistId: pl.id, shuffle: true });
 }
 
 // ── Listening snapshot: last 7 days (same endpoints as the Stats page) ──────

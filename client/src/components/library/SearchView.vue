@@ -114,9 +114,7 @@ const recentTracks = computed<CatalogTrack[]>(() => {
     .filter((t): t is CatalogTrack => Boolean(t));
 });
 function playRecent(track: CatalogTrack) {
-  store.setQueueFromContext(recentTracks.value.map((t) => t.id));
-  store.setSelection([track.id]);
-  store.setPlayRequestTrackId(track.id);
+  store.playContext(recentTracks.value.map((item) => item.id), { startTrackId: track.id, shuffle: false });
 }
 
 // ── Context menu on recent results ──────────────────────────────────────────
@@ -249,9 +247,7 @@ function fmtDur(secs: number): string {
 
 function playTrackHit(track: CatalogTrack) {
   settings.addSearchResult(track.id);
-  store.setQueueFromContext([track.id]);
-  store.setSelection([track.id]);
-  store.setPlayRequestTrackId(track.id);
+  store.playContext([track.id], { shuffle: false });
 }
 
 // ── Track row context menu (right-click and 3-dots, same as album rows) ────

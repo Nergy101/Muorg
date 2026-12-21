@@ -24,16 +24,12 @@ const coverUrls = computed(() =>
 
 function playAll() {
   if (!mix.value || !mixTracks.value.length) return;
-  store.setQueueFromContext(mix.value.trackIds);
-  store.setSelection([mix.value.trackIds[0]]);
-  store.setPlayRequestTrackId(mix.value.trackIds[0]);
+  store.playContext(mix.value.trackIds, { shuffle: false });
 }
 
 function playTrack(track: CatalogTrack) {
   if (!mix.value) return;
-  store.setQueueFromContext(mix.value.trackIds);
-  store.setSelection([track.id]);
-  store.setPlayRequestTrackId(track.id);
+  store.playContext(mix.value.trackIds, { startTrackId: track.id, shuffle: false });
 }
 
 function fmtDur(secs: number): string {

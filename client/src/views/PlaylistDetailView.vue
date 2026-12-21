@@ -44,19 +44,33 @@ onMounted(load);
 watch(() => props.id, load);
 
 function playAll() {
-  if (!playlistTracks.value.length) return;
-  store.setActivePlaylist(props.id, entries.value, playlist.value?.name);
-  store.setQueueFromContext(playlistTracks.value.map((t) => t.id));
-  store.setSelection([playlistTracks.value[0].id]);
-  store.setPlayRequestTrackId(playlistTracks.value[0].id);
-  store.setPlayingFromPlaylistId(props.id);
+  if (!entries.value.length) return;
+  store.playContext(entries.value.map((entry) => entry.trackId), {
+    playlistId: props.id,
+    entries: entries.value,
+    playlistName: playlist.value?.name,
+    shuffle: false,
+  });
+}
+
+function shuffleAll() {
+  if (!entries.value.length) return;
+  store.playContext(entries.value.map((entry) => entry.trackId), {
+    playlistId: props.id,
+    entries: entries.value,
+    playlistName: playlist.value?.name,
+    shuffle: true,
+  });
 }
 
 function playTrack(track: CatalogTrack) {
-  store.setQueueFromContext(playlistTracks.value.map((t) => t.id));
-  store.setSelection([track.id]);
-  store.setPlayRequestTrackId(track.id);
-  store.setPlayingFromPlaylistId(props.id);
+  store.playContext(entries.value.map((entry) => entry.trackId), {
+    playlistId: props.id,
+    entries: entries.value,
+    playlistName: playlist.value?.name,
+    startTrackId: track.id,
+    shuffle: false,
+  });
 }
 
 // ── Row context menu (3-dots) ───────────────────────────────────────────────
@@ -103,6 +117,10 @@ async function menuRemove() {
       </button>
       <button type="button" class="btn-primary" :disabled="!entries.length" @click="playAll">
         Play
+      </button>
+      <button type="button" class="btn-outline flex items-center gap-1.5" :disabled="!entries.length" @click="shuffleAll">
+        <FeatherIcon name="shuffle" class="h-4 w-4" />
+        Shuffle
       </button>
     </div>
 

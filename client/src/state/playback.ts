@@ -61,9 +61,11 @@ export function recordPlayHistory(fromId: number | null, toId: number | null) {
     playFuture.value = [];
     return;
   }
-  if (playFuture.value.length > 0 && playFuture.value[0] === toId) {
-    // Forward move (Next after Previous): consume the back-stack entry.
-    playFuture.value.shift();
+  const futureIndex = playFuture.value.indexOf(toId);
+  if (futureIndex >= 0) {
+    // Forward move (Next after Previous): consume through the selected entry,
+    // including any stale entries that preceded it.
+    playFuture.value.splice(0, futureIndex + 1);
   } else {
     // A fresh forward move abandons the back-stack.
     playFuture.value = [];
@@ -93,12 +95,10 @@ export function stepBackPlayHistory(currentId: number, isKnown: (id: number) => 
   return null;
 }
 
-/** The track id Next should return to after stepping back, if any. */
+/** The track id Next should return to after stepping back, if any. Pure so it is safe to call from templates. */
 export function peekPlayFuture(isKnown: (id: number) => boolean): number | null {
-  while (playFuture.value.length > 0) {
-    const id = playFuture.value[0];
+  for (const id of playFuture.value) {
     if (isKnown(id)) return id;
-    playFuture.value.shift();
   }
   return null;
 }

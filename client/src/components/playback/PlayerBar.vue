@@ -16,6 +16,7 @@ import { useCastStore } from "../../stores/cast";
 import { usePlaylistStore } from "../../stores/playlists";
 import { usePlaylistAdd } from "../../composables/usePlaylistAdd";
 import { useClampedMenuPosition } from "../../composables/useClampedMenuPosition";
+import { usePlaybackControls } from "../../composables/usePlaybackControls";
 import { navigate } from "../../state/navigation";
 import { albumIdentityKey } from "@shared/utils/albumIdentity";
 import { albumArtistOf } from "../../composables/useAlbums";
@@ -33,11 +34,8 @@ import {
   flacSeekOffset,
   hasPlaybackActivity,
   isPlayingNow,
-  peekPlayFuture,
-  playHistory,
   playbackPositionSecs,
   recordPlayHistory,
-  stepBackPlayHistory,
 } from "../../state/playback";
 import { isControlTarget, isDialogOpen } from "@shared/utils/keyboardGuards";
 import { commandPaletteOpen, keyMapOpen } from "../../state/commandPalette";
@@ -51,71 +49,27 @@ const store = useCatalogStore();
 const settingsStore = useSettingsStore();
 const castStore = useCastStore();
 const { isCasting } = storeToRefs(castStore);
-const { selectedTracks, tableOrderedTracks, queueTracks } = storeToRefs(store);
+const { selectedTracks } = storeToRefs(store);
 const {
   autoplayOnSelect,
-  continuousPlayback,
   shuffle,
   repeat,
   playbarShowAlbumInMarquee,
   volume,
 } = storeToRefs(settingsStore);
 
-/** List used for next/previous: queue takes priority over shuffle; shuffle applies to table when queue empty. */
-const playbackList = computed(() => {
-  if (queueTracks.value.length > 0) return queueTracks.value;
-  return tableOrderedTracks.value;
-});
+const playbackControls = usePlaybackControls();
+const {
+  getNextTrack,
+  getPreviousTrack,
+  playNext: playNextShared,
+  playPrevious: playPreviousShared,
+  toggleShuffle,
+} = playbackControls;
 
-function getNextTrack(forAutoAdvance = false): CatalogTrack | null {
-  const current = singleTrack.value;
-  const list = playbackList.value;
-  if (!current || !list.length) return null;
-  // Q31: after Previous, Next returns through what was stepped back over.
-  const futureId = peekPlayFuture((id) => store.tracks.some((t) => t.id === id));
-  if (futureId != null) {
-    const futureTrack = store.tracks.find((t) => t.id === futureId);
-    if (futureTrack) return futureTrack;
-  }
-  if (forAutoAdvance && repeat.value === "one") return current;
-  // Shuffle only applies when the queue is empty; queue tracks always play in order.
-  if (shuffle.value && queueTracks.value.length === 0) {
-    const others = list.filter((t) => t.id !== current.id);
-    return others.length > 0 ? others[Math.floor(Math.random() * others.length)] : null;
-  }
-  const idx = list.findIndex((t) => t.id === current.id);
-  if (idx >= 0 && idx + 1 < list.length) return list[idx + 1];
-  if (idx < 0 && list.length > 0) return list[0];
-  if (forAutoAdvance && repeat.value === "all") return list[0];
-  if (idx >= 0 && idx === list.length - 1 && continuousPlayback.value) {
-    const table = tableOrderedTracks.value;
-    if (table.length === 0) return null;
-    const tableIdx = table.findIndex((t) => t.id === current.id);
-    if (tableIdx >= 0 && tableIdx + 1 < table.length) return table[tableIdx + 1];
-    return table[0];
-  }
-  return null;
-}
-
-function getPreviousTrack(): CatalogTrack | null {
-  const current = singleTrack.value;
-  const list = playbackList.value;
-  if (!current || !list.length) return null;
-  if (shuffle.value) {
-    const idx = list.findIndex((t) => t.id === current.id);
-    if (idx <= 0) return null;
-    return list[idx - 1];
-  }
-  const idx = list.findIndex((t) => t.id === current.id);
-  if (idx > 0) return list[idx - 1];
-  return null;
-}
-
-/** Q31: Previous is available with play history to step back to, or a table neighbour. */
+/** Previous follows actual play history first, then the context order. */
 const canPlayPrevious = computed(() => {
-  if (!singleTrack.value) return false;
-  if (playHistory.value.some((id) => store.tracks.some((t) => t.id === id))) return true;
-  return getPreviousTrack() != null;
+  return singleTrack.value != null && getPreviousTrack() != null;
 });
 
 const audioRef = ref<HTMLAudioElement | null>(null);
@@ -313,6 +267,7 @@ function schedulePositionSave(positionSecs: number) {
       store.queueTrackIds,
       store.currentPlayingTrackId,
       positionSecs,
+      store.queueSplitIndex,
     );
   }, 5000);
 }
@@ -711,9 +666,12 @@ async function applyPendingPausedResume(
   el.addEventListener("loadedmetadata", () => { applyIfMetadataReady(); }, { once: true });
 }
 
+let recordedPlaybackContextVersion = store.playbackContextVersion;
 watch(
   singleTrack,
   (track, oldTrack) => {
+    const contextChanged = recordedPlaybackContextVersion !== store.playbackContextVersion;
+    recordedPlaybackContextVersion = store.playbackContextVersion;
     const pendingAtSelection = pendingPausedResume.value;
     const resumeNonce = pendingAtSelection && pendingAtSelection.trackId === track?.id
       ? pendingAtSelection.nonce
@@ -726,7 +684,7 @@ watch(
       playRecordedForCurrentTrack = false;
       // A remote adoption already replaced history; do not append the old local
       // selection to it. All ordinary selections keep the existing Q31 behavior.
-      if (resumeNonce == null) {
+      if (resumeNonce == null && !contextChanged) {
         recordPlayHistory(oldTrack?.id ?? null, track?.id ?? null);
       }
     }
@@ -963,6 +921,7 @@ function onAudioPause() {
     store.queueTrackIds,
     store.currentPlayingTrackId,
     positionSecs,
+    store.queueSplitIndex,
   );
 }
 
@@ -972,48 +931,43 @@ function onAudioError() {
   cancelPendingPausedResume();
 }
 
+function restartCurrentTrack() {
+  seekTo(0);
+  nextTick(() => audioRef.value?.play().catch(() => {}));
+}
+
 function onAudioEnded() {
   isPlaying.value = false;
-  // Stop auto-advance only when queue is empty, shuffle is off, continuous playback is off, and no repeat.
-  if (store.queueTrackIds.length === 0 && !shuffle.value && !continuousPlayback.value && repeat.value === "none") return;
-  const next = getNextTrack(true);
+  const current = singleTrack.value;
+  const next = playNextShared(true);
   if (!next) return;
-  if (next.id !== singleTrack.value?.id) {
-    const queueIdx = store.queueTrackIds.indexOf(next.id);
-    if (queueIdx >= 0) store.removeFromQueueAtIndex(queueIdx);
-    store.clearSelection();
-    store.toggleSelection(next.id);
-  } else {
-    // repeat one: restart in place
-    seekTo(0);
-    nextTick(() => audioRef.value?.play().catch(() => {}));
+  if (next.id === current?.id) {
+    restartCurrentTrack();
     return;
   }
   shouldAutoplayNextSelection = true;
 }
 
 function playNext() {
-  const next = getNextTrack();
+  const current = singleTrack.value;
+  const next = playNextShared();
   if (!next) return;
-  const queueIdx = store.queueTrackIds.indexOf(next.id);
-  if (queueIdx >= 0) store.removeFromQueueAtIndex(queueIdx);
+  if (next.id === current?.id) {
+    restartCurrentTrack();
+    return;
+  }
   shouldAutoplayNextSelection = true;
-  store.clearSelection();
-  store.toggleSelection(next.id);
 }
 
 function playPrevious() {
   const current = singleTrack.value;
-  if (!current) return;
-  // Q31: step back through what was actually played, not the table neighbour.
-  const backId = stepBackPlayHistory(current.id, (id) => store.tracks.some((t) => t.id === id));
-  const target = backId != null
-    ? store.tracks.find((t) => t.id === backId) ?? null
-    : getPreviousTrack();
+  const target = playPreviousShared();
   if (!target) return;
+  if (target.id === current?.id) {
+    restartCurrentTrack();
+    return;
+  }
   shouldAutoplayNextSelection = true;
-  store.clearSelection();
-  store.toggleSelection(target.id);
 }
 
 function onGlobalKeydown(e: KeyboardEvent) {
@@ -1183,7 +1137,7 @@ onUnmounted(() => {
           :class="{ 'pb-toggle-on': shuffle }"
           aria-label="Shuffle next track"
           :aria-pressed="shuffle"
-          @click="settingsStore.setShuffle(!shuffle)"
+          @click="toggleShuffle"
         >
           <FeatherIcon name="shuffle" class="h-4 w-4" />
         </button>

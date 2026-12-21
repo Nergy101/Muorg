@@ -384,8 +384,8 @@ export const useContinueListeningStore = defineStore("continueListening", () => 
       // Commit the adopted context only after the paused seek succeeds. A failed
       // or timed-out handoff leaves the local queue/history and the card eligible.
       // Assigning up-next after setCurrentPlaying also preserves duplicate ids.
-      replacePlayHistory(mapped.history);
       restoreUpNext(mapped.upNext);
+      replacePlayHistory(mapped.history);
       settings.setSessionState(
         mapped.upNext,
         mapped.currentTrackId,

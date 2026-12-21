@@ -243,16 +243,12 @@ export const useAssistantStore = defineStore("assistant", {
       const catalog = useCatalogStore();
       switch (action.kind) {
         case "play_track":
-          catalog.setQueueFromContext(action.queue.map((t) => t.id));
-          catalog.setSelection([action.track.id]);
-          catalog.setPlayRequestTrackId(action.track.id);
+          catalog.playContext(action.queue.map((track) => track.id), { startTrackId: action.track.id, shuffle: false });
           this.messages.push({ role: "assistant", text: action.reply, action: true, confidence, track: action.track });
           break;
         case "play_album": {
-          const ids = action.queue.map((t) => t.id);
-          catalog.setQueueFromContext(ids);
-          catalog.setSelection([ids[0]]);
-          catalog.setPlayRequestTrackId(ids[0]);
+          const ids = action.queue.map((track) => track.id);
+          catalog.playContext(ids, { shuffle: false });
           this.messages.push({
             role: "assistant",
             text: action.reply,
@@ -276,10 +272,8 @@ export const useAssistantStore = defineStore("assistant", {
           break;
         }
         case "play_artist": {
-          const ids = action.queue.map((t) => t.id);
-          catalog.setQueueFromContext(ids);
-          catalog.setSelection([ids[0]]);
-          catalog.setPlayRequestTrackId(ids[0]);
+          const ids = action.queue.map((track) => track.id);
+          catalog.playContext(ids, { shuffle: false });
           this.messages.push({ role: "assistant", text: action.reply, action: true, confidence });
           break;
         }
@@ -358,9 +352,7 @@ export const useAssistantStore = defineStore("assistant", {
     },
     async playCandidate(track: CatalogTrack) {
       const catalog = useCatalogStore();
-      catalog.setQueueFromContext([track.id]);
-      catalog.setSelection([track.id]);
-      catalog.setPlayRequestTrackId(track.id);
+      catalog.playContext([track.id], { shuffle: false });
       this.messages.push({
         role: "assistant",
         text: `Playing “${track.title}”${track.artist ? ` by ${track.artist}` : ""}.`,
@@ -401,11 +393,8 @@ export const useAssistantStore = defineStore("assistant", {
           return;
         }
         const catalog = useCatalogStore();
-        catalog.setQueueFromContext(ids);
-        catalog.setSelection([ids[0]]);
-        catalog.setPlayRequestTrackId(ids[0]);
-        catalog.setPlayingFromPlaylistId(opt.id);
-        const track = catalog.tracks.find((t) => t.id === ids[0]);
+        const startId = catalog.playContext(ids, { playlistId: opt.id, shuffle: false });
+        const track = catalog.tracks.find((t) => t.id === startId);
         this.messages.push({
           role: "assistant",
           text: `Playing “${opt.name}”.`,
@@ -428,16 +417,9 @@ export const useAssistantStore = defineStore("assistant", {
           this.messages.push({ role: "assistant", text: `“${opt.name}” (id ${opt.id}) has no tracks on this server.` });
           return;
         }
-        for (let i = ids.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [ids[i], ids[j]] = [ids[j], ids[i]];
-        }
         const catalog = useCatalogStore();
-        catalog.setQueueFromContext(ids);
-        catalog.setSelection([ids[0]]);
-        catalog.setPlayRequestTrackId(ids[0]);
-        catalog.setPlayingFromPlaylistId(opt.id);
-        const track = catalog.tracks.find((t) => t.id === ids[0]);
+        const startId = catalog.playContext(ids, { playlistId: opt.id, shuffle: true });
+        const track = catalog.tracks.find((t) => t.id === startId);
         this.messages.push({
           role: "assistant",
           text: `Shuffling “${opt.name}”.`,
