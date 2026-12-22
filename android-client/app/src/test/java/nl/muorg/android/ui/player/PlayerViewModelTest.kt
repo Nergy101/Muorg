@@ -1,6 +1,7 @@
 package nl.muorg.android.ui.player
 
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.cancelAndJoin
@@ -15,16 +16,22 @@ import nl.muorg.android.cast.CastManager
 import nl.muorg.android.cast.CastPlaybackState
 import nl.muorg.android.data.api.CatalogTrack
 import nl.muorg.android.data.api.Playlist
+import nl.muorg.android.data.api.schema.TrackLyrics
 import nl.muorg.android.data.preferences.AppPreferences
 import nl.muorg.android.data.repository.AddConflictCheck
+import nl.muorg.android.data.repository.ExternalLyricsRepository
+import nl.muorg.android.data.repository.ExternalLyricsResult
+import nl.muorg.android.data.repository.LyricsSource
 import nl.muorg.android.data.repository.LibraryRepository
 import nl.muorg.android.data.repository.LocalLibraryRepository
+import nl.muorg.android.data.repository.NetworkStatus
 import nl.muorg.android.data.repository.OfflineDownloadManager
 import nl.muorg.android.data.repository.PlaylistRepository
 import nl.muorg.android.player.PlayerController
 import nl.muorg.android.player.PlayerState
 import nl.muorg.android.ui.UiMessenger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 
@@ -60,11 +67,20 @@ class PlayerViewModelTest {
         val uiMessenger: UiMessenger,
         val toasts: MutableList<String>,
         val hydratedFavorites: MutableList<Set<String>>,
+        val playerState: MutableStateFlow<PlayerState>,
+        val libraryRepository: LibraryRepository,
+        val externalLyricsRepository: ExternalLyricsRepository,
+        val onlineLyricsEnabled: MutableStateFlow<Boolean>,
+        val offlineMode: MutableStateFlow<Boolean>,
+        val networkOnline: MutableStateFlow<Boolean>,
     )
 
     private fun fixture(
         serverFavorites: List<Int>,
         localFavorites: Set<String>,
+        onlineLyricsEnabled: Boolean = false,
+        offlineMode: Boolean = false,
+        networkOnline: Boolean = true,
     ): Fixture {
         val playerState = MutableStateFlow(PlayerState(favorites = localFavorites))
         val playerController = mockk<PlayerController>()
@@ -91,8 +107,13 @@ class PlayerViewModelTest {
         coEvery { playlistRepository.removeTracks(any(), any()) } returns Result.success(Unit)
 
         val hydratedFavorites = mutableListOf<Set<String>>()
+        val onlineLyrics = MutableStateFlow(onlineLyricsEnabled)
+        val offline = MutableStateFlow(offlineMode)
+        val network = MutableStateFlow(networkOnline)
         val preferences = mockk<AppPreferences>()
         every { preferences.musicMode } returns flowOf("remote")
+        every { preferences.onlineLyricsEnabled } returns onlineLyrics
+        every { preferences.offlineMode } returns offline
         every { preferences.sleepTimerEnabled } returns flowOf(false)
         coEvery { preferences.setFavorites(any()) } answers {
             hydratedFavorites.add(firstArg())
@@ -108,17 +129,35 @@ class PlayerViewModelTest {
 
         val toasts = mutableListOf<String>()
         val uiMessenger = UiMessenger()
+        val libraryRepository = mockk<LibraryRepository>(relaxed = true)
+        val externalLyricsRepository = mockk<ExternalLyricsRepository>(relaxed = true)
+        coEvery { externalLyricsRepository.resolveExternal(any(), any(), any()) } returns null
+        val networkStatus = mockk<NetworkStatus>()
+        every { networkStatus.online } returns network
         val viewModel = PlayerViewModel(
             playerController,
             playlistRepository,
             mockk<LocalLibraryRepository>(relaxed = true),
             preferences,
             castManager,
-            mockk<LibraryRepository>(relaxed = true),
+            libraryRepository,
+            externalLyricsRepository,
+            networkStatus,
             mockk<OfflineDownloadManager>(relaxed = true),
             uiMessenger,
         )
-        return Fixture(viewModel, uiMessenger, toasts, hydratedFavorites)
+        return Fixture(
+            viewModel,
+            uiMessenger,
+            toasts,
+            hydratedFavorites,
+            playerState,
+            libraryRepository,
+            externalLyricsRepository,
+            onlineLyrics,
+            offline,
+            network,
+        )
     }
 
     @Test
@@ -156,5 +195,104 @@ class PlayerViewModelTest {
         advanceUntilIdle()
 
         assertEquals(setOf("1", "2"), f.hydratedFavorites.lastOrNull())
+    }
+
+    @Test
+    fun `lyrics load for the current server track`() = runTest {
+        val f = fixture(serverFavorites = emptyList(), localFavorites = emptySet())
+        val expected = TrackLyrics(
+            lyrics = "[00:01]Hello",
+            syncFormat = "lrc",
+            trackId = 1,
+        )
+        coEvery { f.libraryRepository.getTrackLyrics(1) } returns Result.success(expected)
+
+        f.playerState.value = PlayerState(currentTrack = track(1))
+        advanceUntilIdle()
+
+        assertEquals(expected, f.viewModel.lyrics.value)
+    }
+
+    @Test
+    fun `embedded lyrics take precedence over enabled online providers`() = runTest {
+        val f = fixture(
+            serverFavorites = emptyList(),
+            localFavorites = emptySet(),
+            onlineLyricsEnabled = true,
+        )
+        val expected = TrackLyrics("embedded", "plain", 1)
+        coEvery { f.libraryRepository.getTrackLyrics(1) } returns Result.success(expected)
+
+        f.playerState.value = PlayerState(currentTrack = track(1))
+        advanceUntilIdle()
+
+        assertEquals(expected, f.viewModel.lyrics.value)
+        assertEquals(LyricsSource.EMBEDDED, f.viewModel.lyricsSource.value)
+        coVerify(exactly = 0) { f.externalLyricsRepository.resolveExternal(any(), any(), any()) }
+    }
+
+    @Test
+    fun `enabling online lyrics loads and labels a provider result`() = runTest {
+        val f = fixture(serverFavorites = emptyList(), localFavorites = emptySet())
+        coEvery { f.libraryRepository.getTrackLyrics(1) } returns Result.success(null)
+        val expected = ExternalLyricsResult(
+            lyrics = TrackLyrics("provider words", "plain", 1),
+            source = LyricsSource.LRCLIB,
+        )
+        coEvery { f.externalLyricsRepository.resolveExternal(any(), true, true) } returns expected
+
+        f.playerState.value = PlayerState(currentTrack = track(1))
+        advanceUntilIdle()
+        assertNull(f.viewModel.lyrics.value)
+
+        f.onlineLyricsEnabled.value = true
+        advanceUntilIdle()
+
+        assertEquals(expected.lyrics, f.viewModel.lyrics.value)
+        assertEquals(LyricsSource.LRCLIB, f.viewModel.lyricsSource.value)
+    }
+
+    @Test
+    fun `offline mode skips embedded lookup and allows only cached provider results`() = runTest {
+        val f = fixture(
+            serverFavorites = emptyList(),
+            localFavorites = emptySet(),
+            onlineLyricsEnabled = true,
+            offlineMode = true,
+        )
+        val cached = ExternalLyricsResult(
+            lyrics = TrackLyrics("cached words", "plain", 1),
+            source = LyricsSource.LRCLIB,
+        )
+        coEvery { f.externalLyricsRepository.resolveExternal(any(), true, false) } returns cached
+
+        f.playerState.value = PlayerState(currentTrack = track(1))
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { f.libraryRepository.getTrackLyrics(any()) }
+        assertEquals(cached.lyrics, f.viewModel.lyrics.value)
+    }
+
+    @Test
+    fun `disabled online lyrics do not invoke the provider repository`() = runTest {
+        val f = fixture(serverFavorites = emptyList(), localFavorites = emptySet())
+        coEvery { f.libraryRepository.getTrackLyrics(1) } returns Result.success(null)
+
+        f.playerState.value = PlayerState(currentTrack = track(1))
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { f.externalLyricsRepository.resolveExternal(any(), any(), any()) }
+        assertNull(f.viewModel.lyrics.value)
+    }
+
+    @Test
+    fun `local tracks do not request server lyrics`() = runTest {
+        val f = fixture(serverFavorites = emptyList(), localFavorites = emptySet())
+
+        f.playerState.value = PlayerState(currentTrack = track(1).copy(id = -1))
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { f.libraryRepository.getTrackLyrics(any()) }
+        assertNull(f.viewModel.lyrics.value)
     }
 }

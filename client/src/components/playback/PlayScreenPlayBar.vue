@@ -463,7 +463,7 @@ onUnmounted(() => {
       </button>
       <LyricsPane
         v-show="showLyrics && hasLyrics"
-        :track-id="singleTrack?.id ?? null"
+        :track="singleTrack"
         :position-secs="currentTime"
         @availability="onLyricsAvailability"
       />

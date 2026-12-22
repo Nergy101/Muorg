@@ -49,6 +49,7 @@ class AppPreferences @Inject constructor(
         private val KEY_MATERIAL_YOU_OVERRIDE = booleanPreferencesKey("material_you_override")
         private val KEY_DEVICE_NAME = stringPreferencesKey("device_name")
         private val KEY_OFFLINE_MODE = booleanPreferencesKey("offline_mode")
+        private val KEY_ONLINE_LYRICS_ENABLED = booleanPreferencesKey("online_lyrics_enabled")
         private val KEY_DOWNLOAD_MOBILE_DATA = booleanPreferencesKey("download_mobile_data")
         private val KEY_SLEEP_TIMER_ENABLED = booleanPreferencesKey("sleep_timer_enabled")
         private val KEY_REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
@@ -97,6 +98,10 @@ class AppPreferences @Inject constructor(
     // Eagerly-cached StateFlow for the synchronous read in the OkHttp
     // interceptor that blocks every network call while offline mode is on.
     val offlineModeState: StateFlow<Boolean> = offlineMode.stateIn(scope, SharingStarted.Eagerly, false)
+
+    /** Fetch missing lyrics from public providers when the device is online. Off by default. */
+    val onlineLyricsEnabled: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[KEY_ONLINE_LYRICS_ENABLED] ?: false }
 
     /** Allow playlist downloads over mobile data; Wi-Fi only by default. */
     val downloadMobileData: Flow<Boolean> = context.dataStore.data
@@ -296,6 +301,10 @@ class AppPreferences @Inject constructor(
 
     suspend fun setOfflineMode(enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[KEY_OFFLINE_MODE] = enabled }
+    }
+
+    suspend fun setOnlineLyricsEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[KEY_ONLINE_LYRICS_ENABLED] = enabled }
     }
 
     suspend fun setDownloadMobileData(enabled: Boolean) {

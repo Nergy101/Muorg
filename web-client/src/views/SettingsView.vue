@@ -293,6 +293,7 @@
         </button>
       </div>
       <PlaybackAudioSettingsSection />
+      <LyricsSettingsSection />
 
       </SettingsSection>
 
@@ -667,6 +668,7 @@ import LabsSettingsSection from "../components/settings/LabsSettingsSection.vue"
 import ServerConfigSection from "../components/settings/ServerConfigSection.vue";
 import ExportSettingsSection from "../components/settings/ExportSettingsSection.vue";
 import PlaybackAudioSettingsSection from "../components/settings/PlaybackAudioSettingsSection.vue";
+import LyricsSettingsSection from "../components/settings/LyricsSettingsSection.vue";
 import ContinueListeningSettingsSection from "../components/settings/ContinueListeningSettingsSection.vue";
 import KeyboardSettingsSection from "../components/settings/KeyboardSettingsSection.vue";
 import ProfilesSettingsSection from "../components/settings/ProfilesSettingsSection.vue";

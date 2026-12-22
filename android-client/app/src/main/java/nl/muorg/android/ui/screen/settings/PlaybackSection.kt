@@ -56,6 +56,23 @@ fun PlaybackSection(
     )
 
     ListItem(
+        headlineContent = { Text("Fetch missing lyrics online") },
+        supportingContent = { Text("Uses LRCLIB, then LastWave, then lyrics.ovh when embedded lyrics are unavailable") },
+        leadingContent = {
+            MageIcon("file-fill", contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        },
+        trailingContent = {
+            Switch(
+                checked = uiState.onlineLyricsEnabled,
+                onCheckedChange = viewModel::setOnlineLyricsEnabled,
+            )
+        },
+        modifier = Modifier.clickable { viewModel.setOnlineLyricsEnabled(!uiState.onlineLyricsEnabled) },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
+    )
+
+    ListItem(
         headlineContent = { Text("Tap mini player") },
         supportingContent = { Text(if (uiState.playerBarTapOpensPlayer) "Opens full player screen" else "Plays / pauses") },
         leadingContent = {

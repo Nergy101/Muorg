@@ -111,6 +111,18 @@
           class="flex min-h-0 flex-1 items-center justify-center px-6 lg:px-0 lg:pointer-events-none"
         >
           <div class="max-h-full w-full overflow-y-auto py-4 text-center lg:pointer-events-auto">
+            <p v-if="sourceLabel" class="pb-2 text-label-sm text-white/45">
+              via
+              <a
+                v-if="lyrics?.source === 'lastwave'"
+                href="https://clashgram.org/"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="underline decoration-white/30 underline-offset-2"
+                @click.stop
+              >{{ sourceLabel }}</a>
+              <template v-else>{{ sourceLabel }}</template>
+            </p>
             <template v-if="isSynced">
               <p
                 v-for="(l, i) in lrcLines"
@@ -596,7 +608,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import MageIcon from "../components/MageIcon.vue";
 import MarqueeText from "../components/MarqueeText.vue";
@@ -605,7 +617,13 @@ import AlbumLink from "../components/AlbumLink.vue";
 import BottomSheet from "../components/BottomSheet.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import TrackActionsSheet from "../components/TrackActionsSheet.vue";
-import { getTrackLyrics, type TrackLyrics } from "../api/catalog";
+import { getTrackLyrics } from "../api/catalog";
+import {
+  currentOnlineStatus,
+  resolveTrackLyrics,
+  subscribeOnlineStatus,
+  type ResolvedTrackLyrics,
+} from "@shared/lyricsProviders";
 import CoverBackdrop from "../components/CoverBackdrop.vue";
 import QueueMiniList from "../components/QueueMiniList.vue";
 import { rawMainColor, relativeLuminance, useDominantColor, useMostCommonColor } from "../composables/useDominantColor";
@@ -658,17 +676,31 @@ const displayPositionSecs = computed(() =>
 );
 
 // --- Lyrics ---------------------------------------------------------------
-// Embedded lyrics are fetched from the server per track; when the track has
-// LRC timing lines the pane scrolls karaoke-style to the active line.
-const lyrics = ref<TrackLyrics | null>(null);
+// Embedded lyrics remain authoritative. When the opt-in setting is on and the
+// browser is online, missing lyrics fall back through LRCLIB, LastWave, and
+// lyrics.ovh. The request id prevents a slow response from a previous track
+// (or an old setting) replacing the current track's lyrics.
+const lyrics = ref<ResolvedTrackLyrics | null>(null);
 const showLyrics = ref(false);
 const lyricLineEls = ref<HTMLElement[]>([]);
 const lrcLines = ref<LrcLine[]>([]);
+const online = ref(currentOnlineStatus());
+let lyricsRequest = 0;
+let lyricsController: AbortController | undefined;
+let unsubscribeOnline: (() => void) | undefined;
 
 const hasLyrics = computed(() => lyrics.value != null);
 const isSynced = computed(
   () => lyrics.value?.sync_format === "lrc" && lrcLines.value.length > 0,
 );
+const sourceLabel = computed(() => {
+  switch (lyrics.value?.source) {
+    case "lrclib": return "LRCLIB";
+    case "lastwave": return "LastWave Lyrics";
+    case "lyrics_ovh": return "lyrics.ovh";
+    default: return "";
+  }
+});
 
 const activeLyricIndex = computed(() =>
   isSynced.value ? activeLrcIndex(lrcLines.value, player.positionSecs) : -1,
@@ -678,20 +710,53 @@ watch(activeLyricIndex, (i) => {
   lyricLineEls.value[i]?.scrollIntoView({ block: "center", behavior: "smooth" });
 });
 
+async function loadLyrics(): Promise<void> {
+  const requested = ++lyricsRequest;
+  lyricsController?.abort();
+  const controller = new AbortController();
+  lyricsController = controller;
+  const track = player.currentTrack;
+  showLyrics.value = false;
+  lrcLines.value = [];
+  lyrics.value = null;
+  if (!track) return;
+
+  const result = await resolveTrackLyrics(track, {
+    enabled: settings.onlineLyricsEnabled,
+    online: online.value && !settings.offlineMode,
+    getEmbedded: settings.offlineMode ? undefined : getTrackLyrics,
+    signal: controller.signal,
+  });
+  if (requested !== lyricsRequest || player.currentTrack?.id !== track.id) return;
+  lyrics.value = result;
+  if (result?.sync_format === "lrc") lrcLines.value = parseLrc(result.lyrics);
+}
+
 watch(
-  () => player.currentTrack?.id,
-  (id) => {
-    showLyrics.value = false;
-    lrcLines.value = [];
-    lyrics.value = null;
-    if (id == null) return;
-    void getTrackLyrics(id).then((l) => {
-      lyrics.value = l;
-      if (l?.sync_format === "lrc") lrcLines.value = parseLrc(l.lyrics);
-    });
-  },
+  () => [
+    player.currentTrack?.id,
+    player.currentTrack?.title,
+    player.currentTrack?.artist,
+    player.currentTrack?.album,
+    player.currentTrack?.duration_secs,
+    settings.onlineLyricsEnabled,
+    settings.offlineMode,
+    online.value,
+  ],
+  () => { void loadLyrics(); },
   { immediate: true },
 );
+
+onMounted(() => {
+  online.value = currentOnlineStatus();
+  unsubscribeOnline = subscribeOnlineStatus((value) => { online.value = value; });
+});
+
+onBeforeUnmount(() => {
+  lyricsRequest++;
+  lyricsController?.abort();
+  unsubscribeOnline?.();
+});
 
 onMounted(() => {
   if (!player.currentTrack) void router.replace({ name: "library" });

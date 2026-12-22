@@ -130,6 +130,8 @@ export const useSettingsStore = defineStore("settings", () => {
   /** Offline mode (mirrors the Android app): the player makes no network
    *  calls and only plays tracks held in the offline cache. */
   const offlineMode = ref(loadPref("muorg-web-offline-mode", false));
+  /** Fetch missing lyrics from LRCLIB, LastWave, then lyrics.ovh when online. */
+  const onlineLyricsEnabled = ref(loadPref("muorg-web-online-lyrics", false));
   /** Show the sleep timer in the maximized player. Off by default, which
    *  hides the moon button there entirely. */
   const sleepTimerEnabled = ref(loadPref("muorg-web-sleep-timer", false));
@@ -373,6 +375,11 @@ export const useSettingsStore = defineStore("settings", () => {
     savePref("muorg-web-offline-mode", v);
   }
 
+  function setOnlineLyricsEnabled(v: boolean): void {
+    onlineLyricsEnabled.value = v;
+    savePref("muorg-web-online-lyrics", v);
+  }
+
   function setSleepTimerEnabled(v: boolean): void {
     sleepTimerEnabled.value = v;
     savePref("muorg-web-sleep-timer", v);
@@ -507,6 +514,7 @@ export const useSettingsStore = defineStore("settings", () => {
     reduceMotion,
     openOnLastTab,
     offlineMode,
+    onlineLyricsEnabled,
     sleepTimerEnabled,
     autoCacheEnabled,
     autoCacheMaxBytes,
@@ -541,6 +549,7 @@ export const useSettingsStore = defineStore("settings", () => {
     setReduceMotion,
     setOpenOnLastTab,
     setOfflineMode,
+    setOnlineLyricsEnabled,
     setSleepTimerEnabled,
     setAutoCacheEnabled,
     setAutoCacheMaxBytes,

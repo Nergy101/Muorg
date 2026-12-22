@@ -410,6 +410,8 @@ export const useSettingsStore = defineStore("settings", {
     deviceName: defaultDeviceName(),
     /** Opt-in cross-device Continue Listening; local mode always remains inert. */
     continueListeningEnabled: false,
+    /** Fetch missing lyrics from LRCLIB, LastWave, then lyrics.ovh when online. */
+    onlineLyricsEnabled: false,
     /** Stable per-installation UUID, mirrored in YAML and the local id cache. */
     continueListeningDeviceId: ensureDesktopDeviceId(),
     replayGainMode: "off" as ReplayGainMode,
@@ -521,6 +523,9 @@ export const useSettingsStore = defineStore("settings", {
         if ("continueListeningEnabled" in data) {
           this.continueListeningEnabled = coerceBool(data.continueListeningEnabled, false);
         }
+        if ("onlineLyricsEnabled" in data) {
+          this.onlineLyricsEnabled = coerceBool(data.onlineLyricsEnabled, false);
+        }
         if ("continueListeningDeviceId" in data) {
           this.continueListeningDeviceId = ensureDesktopDeviceId(
             coerceString(data.continueListeningDeviceId, "").trim(),
@@ -596,6 +601,7 @@ export const useSettingsStore = defineStore("settings", {
           pinnedPlaylistIds: this.pinnedPlaylistIdsByType.local,
           deviceName: this.deviceName,
           continueListeningEnabled: this.continueListeningEnabled,
+          onlineLyricsEnabled: this.onlineLyricsEnabled,
           continueListeningDeviceId: this.continueListeningDeviceId,
           replayGainMode: this.replayGainMode,
           replayGainPreampDb: this.replayGainPreampDb,
@@ -919,6 +925,10 @@ export const useSettingsStore = defineStore("settings", {
     },
     setContinueListeningEnabled(value: boolean) {
       this.continueListeningEnabled = value;
+      this.saveToFile();
+    },
+    setOnlineLyricsEnabled(value: boolean) {
+      this.onlineLyricsEnabled = value;
       this.saveToFile();
     },
     setReplayGainMode(value: ReplayGainMode) {

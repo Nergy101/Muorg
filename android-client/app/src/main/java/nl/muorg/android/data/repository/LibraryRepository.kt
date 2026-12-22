@@ -22,6 +22,7 @@ import nl.muorg.android.data.api.schema.RenameCollision
 import nl.muorg.android.data.api.schema.RatingBody
 import nl.muorg.android.data.api.schema.SearchQuery
 import nl.muorg.android.data.api.schema.TrackBackupRecord
+import nl.muorg.android.data.api.schema.TrackLyrics
 import nl.muorg.android.data.api.toDomain
 import nl.muorg.android.data.api.toWire
 import javax.inject.Inject
@@ -142,6 +143,16 @@ class LibraryRepository @Inject constructor(
 
     suspend fun getStreamToken(trackId: Int): Result<String> =
         getStreamTokenInfo(trackId).map { it.token }
+
+    /** Embedded lyrics, or null when the track has none (the endpoint's 404). */
+    suspend fun getTrackLyrics(trackId: Int): Result<TrackLyrics?> = runCatching {
+        val response = api.getLyrics(trackId.toLong())
+        if (response.code() == 404) {
+            null
+        } else {
+            response.bodyOrThrow("GET /api/tracks/$trackId/lyrics")
+        }
+    }
 
     /**
      * The stream token plus the server's `flac`/`wav` capability flags: when `flac`

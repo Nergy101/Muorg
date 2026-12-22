@@ -21,9 +21,13 @@ import nl.muorg.android.cast.CastManager
 import nl.muorg.android.data.api.CatalogTrack
 import nl.muorg.android.data.api.MetadataUpdateRequest
 import nl.muorg.android.data.api.Playlist
+import nl.muorg.android.data.api.schema.TrackLyrics
 import nl.muorg.android.data.preferences.AppPreferences
+import nl.muorg.android.data.repository.ExternalLyricsRepository
 import nl.muorg.android.data.repository.LibraryRepository
 import nl.muorg.android.data.repository.LocalLibraryRepository
+import nl.muorg.android.data.repository.LyricsSource
+import nl.muorg.android.data.repository.NetworkStatus
 import nl.muorg.android.data.repository.OfflineDownloadManager
 import nl.muorg.android.data.repository.PlaylistRepository
 import nl.muorg.android.player.PlayerController
@@ -42,6 +46,8 @@ class PlayerViewModel @Inject constructor(
     private val preferences: AppPreferences,
     private val castManager: CastManager,
     private val libraryRepository: LibraryRepository,
+    private val externalLyricsRepository: ExternalLyricsRepository,
+    private val networkStatus: NetworkStatus,
     private val offlineDownloadManager: OfflineDownloadManager,
     private val uiMessenger: UiMessenger,
 ) : ViewModel() {
@@ -98,6 +104,19 @@ class PlayerViewModel @Inject constructor(
     private val _currentTrackMembership = MutableStateFlow<Set<Int>>(emptySet())
     val currentTrackMembership: StateFlow<Set<Int>> = _currentTrackMembership.asStateFlow()
 
+    private val _lyrics = MutableStateFlow<TrackLyrics?>(null)
+    val lyrics: StateFlow<TrackLyrics?> = _lyrics.asStateFlow()
+    private val _lyricsSource = MutableStateFlow<LyricsSource?>(null)
+    val lyricsSource: StateFlow<LyricsSource?> = _lyricsSource.asStateFlow()
+    private var lyricsJob: Job? = null
+
+    private data class LyricsRequest(
+        val track: CatalogTrack?,
+        val enabled: Boolean,
+        val online: Boolean,
+        val offline: Boolean,
+    )
+
     /**
      * Surface a message on the app-wide Snackbar channel.
      *
@@ -145,6 +164,23 @@ class PlayerViewModel @Inject constructor(
                     if (bothPlaying) playerController.playPause()
                 }
         }
+        // Lyrics are track-scoped. Cancel the previous request as soon as the
+        // track, setting, offline mode, or connectivity changes so a slow
+        // response cannot show stale words or make an offline external request.
+        viewModelScope.launch {
+            combine(
+                playerController.state.map { it.currentTrack },
+                preferences.onlineLyricsEnabled,
+                preferences.offlineMode,
+                networkStatus.online,
+            ) { track, enabled, offline, online ->
+                LyricsRequest(track, enabled, online && !offline, offline)
+            }
+                .distinctUntilChanged()
+                .collect { request ->
+                    loadLyrics(request.track, request.enabled, request.online, request.offline)
+                }
+        }
         // Auto-refill shuffle-all queue: when ≤1 track remains after the current one, append 20 more.
         viewModelScope.launch {
             playerController.state.collect { state ->
@@ -160,6 +196,43 @@ class PlayerViewModel @Inject constructor(
                     // behind anything the listener queued rather than ahead.
                     playerController.appendToContext(shuffleAllPool.shuffled().take(20))
                 }
+            }
+        }
+    }
+
+    private fun loadLyrics(track: CatalogTrack?, enabled: Boolean, online: Boolean, offline: Boolean) {
+        lyricsJob?.cancel()
+        _lyrics.value = null
+        _lyricsSource.value = null
+        if (track == null) return
+
+        val requestedTrack = track.id to track.path
+        lyricsJob = viewModelScope.launch {
+            // Local-library tracks have no server lyrics row, but their
+            // metadata can still use an enabled online provider lookup.
+            val embedded = if (offline || preferences.musicMode.first() == "local" || track.id <= 0) {
+                null
+            } else {
+                libraryRepository.getTrackLyrics(track.id).getOrNull()
+            }
+            val current = playerController.state.value.currentTrack
+            if (!embedded?.lyrics.isNullOrBlank()) {
+                if (current?.let { it.id to it.path } == requestedTrack) {
+                    _lyrics.value = embedded
+                    _lyricsSource.value = LyricsSource.EMBEDDED
+                }
+                return@launch
+            }
+
+            val result = if (enabled) {
+                externalLyricsRepository.resolveExternal(track, true, online)
+            } else {
+                null
+            }
+            val currentAfterFetch = playerController.state.value.currentTrack
+            if (currentAfterFetch?.let { it.id to it.path } == requestedTrack) {
+                _lyrics.value = result?.lyrics
+                _lyricsSource.value = result?.source
             }
         }
     }

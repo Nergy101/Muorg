@@ -84,6 +84,8 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.launch
 import nl.muorg.android.data.api.CatalogTrack
+import nl.muorg.android.data.api.schema.TrackLyrics
+import nl.muorg.android.data.repository.LyricsSource
 import nl.muorg.android.ui.component.MarqueeText
 import nl.muorg.android.ui.component.PlaylistPickerSheet
 import nl.muorg.android.ui.component.TrackActionsSheet
@@ -108,6 +110,16 @@ fun PlayerScreen(
 ) {
     val playerState by playerViewModel.playerState.collectAsStateWithLifecycle()
     val currentTrack = playerState.currentTrack
+    val lyrics by playerViewModel.lyrics.collectAsStateWithLifecycle()
+    val lyricsSource by playerViewModel.lyricsSource.collectAsStateWithLifecycle()
+    val currentLyrics = lyrics?.takeIf { track ->
+        currentTrack != null && track.trackId == currentTrack.id.toLong()
+    }
+    var showLyrics by remember(currentTrack?.id) { mutableStateOf(false) }
+    val showLyricsPane = showLyrics && currentLyrics != null
+    LaunchedEffect(currentTrack?.id, currentLyrics) {
+        if (currentLyrics == null) showLyrics = false
+    }
     val coverUrl: Any? = when {
         currentTrack?.localCoverPath != null -> java.io.File(currentTrack.localCoverPath)
         currentTrack?.hasCover == true -> "$baseUrl/api/tracks/${currentTrack.id}/cover?size=1200"
@@ -162,6 +174,11 @@ fun PlayerScreen(
     val isSeeking by isSeekingState
     val seekPosition by seekPositionState
     val displayProgress = if (isSeeking) seekPosition else playerState.progress
+    val lyricsPositionMs = if (isSeeking) {
+        (displayProgress * playerState.durationMs).toLong()
+    } else {
+        playerState.positionMs
+    }
 
     val audioManager = remember { context.getSystemService(AudioManager::class.java) }
     val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }
@@ -326,16 +343,33 @@ fun PlayerScreen(
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (maxWidth > maxHeight) {
                     Row(modifier = Modifier.fillMaxSize()) {
-                        PlayerArtwork(
-                            displayedCoverUrl = displayedCoverUrl,
-                            imageLoader = imageLoader,
-                            onClick = { artFullscreen = true },
+                        Column(
                             modifier = Modifier
                                 .padding(start = 24.dp)
-                                .align(Alignment.CenterVertically)
-                                .fillMaxHeight(0.72f)
-                                .aspectRatio(1f),
-                        )
+                                .align(Alignment.CenterVertically),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            PlayerArtworkOrLyrics(
+                                displayedCoverUrl = displayedCoverUrl,
+                                imageLoader = imageLoader,
+                                lyrics = currentLyrics,
+                                lyricsSource = lyricsSource,
+                                showLyrics = showLyricsPane,
+                                positionMs = lyricsPositionMs,
+                                onClick = { artFullscreen = true },
+                                modifier = Modifier
+                                    .fillMaxHeight(if (currentLyrics != null) 0.64f else 0.72f)
+                                    .aspectRatio(1f),
+                            )
+                            if (currentLyrics != null) {
+                                LyricsToggleButton(
+                                    showLyrics = showLyricsPane,
+                                    accent = accent,
+                                    onClick = { showLyrics = !showLyrics },
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                        }
                         Column(
                             modifier = Modifier
                                 .weight(1f)
@@ -370,15 +404,33 @@ fun PlayerScreen(
                     Column(modifier = Modifier.fillMaxSize()) {
                         Spacer(modifier = Modifier.weight(1.0f))
 
-                        PlayerArtwork(
-                            displayedCoverUrl = displayedCoverUrl,
-                            imageLoader = imageLoader,
-                            onClick = { artFullscreen = true },
+                        Column(
                             modifier = Modifier
                                 .align(Alignment.CenterHorizontally)
-                                .fillMaxWidth(0.76f)
-                                .aspectRatio(1f),
-                        )
+                                .fillMaxWidth(0.76f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            PlayerArtworkOrLyrics(
+                                displayedCoverUrl = displayedCoverUrl,
+                                imageLoader = imageLoader,
+                                lyrics = currentLyrics,
+                                lyricsSource = lyricsSource,
+                                showLyrics = showLyricsPane,
+                                positionMs = lyricsPositionMs,
+                                onClick = { artFullscreen = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f),
+                            )
+                            if (currentLyrics != null) {
+                                LyricsToggleButton(
+                                    showLyrics = showLyricsPane,
+                                    accent = accent,
+                                    onClick = { showLyrics = !showLyrics },
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
+                            }
+                        }
 
                         Spacer(modifier = Modifier.weight(1.3f))
 
@@ -583,6 +635,35 @@ private fun PlayerArtwork(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+}
+
+/** Artwork and lyrics occupy the same slot, so toggling does not resize the player. */
+@Composable
+private fun PlayerArtworkOrLyrics(
+    displayedCoverUrl: Any?,
+    imageLoader: ImageLoader,
+    lyrics: TrackLyrics?,
+    lyricsSource: LyricsSource?,
+    showLyrics: Boolean,
+    positionMs: Long,
+    onClick: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    if (showLyrics && lyrics != null) {
+        LyricsPane(
+            lyrics = lyrics,
+            source = lyricsSource,
+            positionMs = positionMs,
+            modifier = modifier,
+        )
+    } else {
+        PlayerArtwork(
+            displayedCoverUrl = displayedCoverUrl,
+            imageLoader = imageLoader,
+            onClick = onClick,
+            modifier = modifier,
+        )
     }
 }
 

@@ -1117,6 +1117,16 @@ textarea:focus {
   text-align: center;
   scrollbar-width: thin;
 }
+#maximized-player-overlay .mpx-lyrics-source {
+  padding-bottom: 0.5rem;
+  font-size: 0.7rem;
+  color: rgb(214 211 209 / 0.45);
+}
+#maximized-player-overlay .mpx-lyrics-source a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15rem;
+}
 #maximized-player-overlay .mpx-lyrics-line {
   padding: 0.35rem 0;
   font-size: 0.95rem;

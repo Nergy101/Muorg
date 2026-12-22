@@ -76,6 +76,7 @@ data class SettingsUiState(
     val sortAscending: Boolean = true,
     val deviceName: String = "",
     val offlineMode: Boolean = false,
+    val onlineLyricsEnabled: Boolean = false,
     val downloadMobileData: Boolean = false,
     val isBatteryOptimizationExempt: Boolean = false,
     val updateCheckInProgress: Boolean = false,
@@ -187,6 +188,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             preferences.offlineMode.collect { enabled ->
                 _uiState.update { it.copy(offlineMode = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            preferences.onlineLyricsEnabled.collect { enabled ->
+                _uiState.update { it.copy(onlineLyricsEnabled = enabled) }
             }
         }
         viewModelScope.launch {
@@ -413,6 +419,11 @@ class SettingsViewModel @Inject constructor(
     fun setOfflineMode(enabled: Boolean) {
         _uiState.update { it.copy(offlineMode = enabled) }
         viewModelScope.launch { preferences.setOfflineMode(enabled) }
+    }
+
+    fun setOnlineLyricsEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(onlineLyricsEnabled = enabled) }
+        viewModelScope.launch { preferences.setOnlineLyricsEnabled(enabled) }
     }
 
     fun setDownloadMobileData(enabled: Boolean) {

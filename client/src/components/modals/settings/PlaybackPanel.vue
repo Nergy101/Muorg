@@ -9,6 +9,7 @@ const settingsStore = useSettingsStore();
 const {
   autoplayOnSelect,
   continuousPlayback,
+  onlineLyricsEnabled,
   playbarShowAlbumInMarquee,
   playbarShowRatingInMaximized,
   replayGainMode,
@@ -85,6 +86,26 @@ const replayGainOptions: { value: ReplayGainMode; label: string }[] = [
                 <p class="mt-0.5 text-xs text-on-surface-variant">
                   When enabled, playback continues to the next track
                   automatically.
+                </p>
+                <label
+                  class="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium text-on-surface-variant"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="onlineLyricsEnabled"
+                    class="rounded border-outline"
+                    @change="
+                      (e) =>
+                        settingsStore.setOnlineLyricsEnabled(
+                          (e.target as HTMLInputElement).checked,
+                        )
+                    "
+                  />
+                  Fetch missing lyrics online
+                </label>
+                <p class="mt-0.5 text-xs text-on-surface-variant">
+                  Uses LRCLIB, then LastWave, then lyrics.ovh when embedded
+                  lyrics are unavailable. Requires internet access.
                 </p>
               </div>
               <div class="settings-section space-y-2">
